@@ -606,33 +606,51 @@ void CatalogDisplayPage::render(const PageRenderContext &context,
     box(root, 0, 20, 320, 150, 0x081010, 0x081010, 0);
     draw_category();
     draw_icon();
-    const lv_font_t *header_font = store_font("", 12);
-    const int header_y = catalog_header::kCenterY - glyph_middle(header_font, 'H');
-    label(root, "In category: " + std::to_string(model.show_empty ? 0 : model.selected_index + 1) +
-          "/" + std::to_string(model.app_count), 138, header_y, 116, header_font->line_height,
-          header_font, 0xFFFFFF, LV_LABEL_LONG_DOT);
-    label(root, std::to_string(model.total_count), catalog_header::kCountX,
-          header_y, 318 - catalog_header::kCountX, header_font->line_height,
-          header_font, 0xFFFFFF, LV_LABEL_LONG_DOT);
+    namespace ch = catalog_header;
+    constexpr int kFactsX = 4;
+    constexpr int kFactsWidth = ch::kLeftWidth - 4;
+    constexpr int kDescriptionY = 42;
+    constexpr int kBottomY = 149;
     if (model.show_empty) {
-        label(root, model.empty_message, 137, 76, 178, 40,
+        label(root, model.empty_message, ch::kRightX, kDescriptionY + 20, ch::kRightWidth, 40,
               store_font(model.empty_message, 14), 0xFFFFFF, LV_LABEL_LONG_WRAP);
     } else {
-        marquee_label(root, model.name, 137, 58, 178, 27, store_font(model.name, 20, true),
+        const lv_font_t *name_font = store_font(model.name, 16, true);
+        marquee_label(root, model.name, ch::kRightX, ch::kCenterY - glyph_middle(name_font, 'H'),
+                      ch::kRightWidth, name_font->line_height, name_font,
                       0xFFFFFF, title_marquee_, model.name);
-        label(root, model.version, 137, 86, 66, 20,
-              store_font(model.version, 14), kVersionColor, LV_LABEL_LONG_DOT);
-        marquee_label(root, model.author, 207, 86, 108, 20, store_font(model.author, 14),
+
+        // Package facts under the icon: small, one per line.
+        const lv_font_t *facts_font = store_font("", 12, true);
+        const int facts_step = facts_font->line_height + 1;
+        int facts_y = 94;
+        label(root, model.version, kFactsX, facts_y, kFactsWidth, facts_font->line_height,
+              store_font(model.version, 12, true), kVersionColor, LV_LABEL_LONG_DOT);
+        facts_y += facts_step;
+        marquee_label(root, model.author, kFactsX, facts_y, kFactsWidth,
+                      facts_font->line_height, store_font(model.author, 12, true),
                       kMaintainerColor, author_marquee_, model.name + model.author);
-        label(root, model.size, 137, 105, 68, 20,
-              store_font(model.size, 14), kSizeColor, LV_LABEL_LONG_DOT);
-        label(root, model.updated, 207, 105, 110, 20,
-              store_font(model.updated, 14), kDateColor, LV_LABEL_LONG_DOT);
-        if (model.update_available)
-            label(root, "UPDATE AVAILABLE", 137, 126, 178, 11,
+        facts_y += facts_step;
+        label(root, model.size, kFactsX, facts_y, kFactsWidth, facts_font->line_height,
+              store_font(model.size, 12, true), kSizeColor, LV_LABEL_LONG_DOT);
+        facts_y += facts_step;
+        if (model.update_available && facts_y + 11 <= kBottomY)
+            label(root, "UPDATE", kFactsX, facts_y, kFactsWidth, 11,
                   &lv_font_montserrat_10, 0xF0B429);
+
+        // Everything else on the right is the description, no scrolling needed.
+        const int description_bottom = model.show_status ? kBottomY - 14 : kBottomY;
+        const std::string description = model.description.empty() ? "No description" :
+                                                                      model.description;
+        lv_obj_t *text = label(root, description, ch::kRightX, kDescriptionY, ch::kRightWidth,
+                               description_bottom - kDescriptionY, store_font(description, 13),
+                               model.description.empty() ? 0x6E7681 : 0xE6EDF3,
+                               LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_line_space(text, 1, 0);
     }
-    if (model.show_status) scrolling_status_label(root, model.status, 110, 138, 205, 12);
+    if (model.show_status)
+        scrolling_status_label(root, model.status, ch::kRightX, kBottomY - 12,
+                               ch::kRightWidth, 12);
     draw_shortcuts();
 }
 
@@ -748,13 +766,16 @@ void AppDetailPage::render(const PageRenderContext &context, const AppDetailView
     marquee_label(document, app.name, 10, 4, 300, title_font->line_height, title_font,
                   0xFFFFFF, title_marquee_, app.id + app.name);
     int y = 8 + title_font->line_height;
-    detail_field(document, "VERSION", model.version, 10, y, 146, kVersionColor);
-    detail_field(document, "MAINTAINER", model.author, 164, y, 146, kMaintainerColor,
-                 &author_marquee_, app.id + model.author);
-    y += 34;
-    detail_field(document, "SIZE", app.size, 10, y, 146, kSizeColor);
-    detail_field(document, "UPDATED", model.updated, 164, y, 146, kDateColor);
-    y += 36;
+
+    // Description first: it is what you open the page for.
+    lv_obj_t *description = label(document, model.description, 10, y, 300, LV_SIZE_CONTENT,
+                                  store_font(model.description, 13), 0xE6EDF3,
+                                  LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_line_space(description, 2, 0);
+    lv_obj_update_layout(description);
+    y += lv_obj_get_height(description) + 8;
+    box(document, 10, y, 300, 1, 0x1E2A30, 0x1E2A30, 0);
+    y += 7;
 
     const uint32_t state_color = !app.installed ? 0x6E7681 :
         (appstore::can_upgrade_app(app) ? 0xF0B429 : 0x52D05D);
@@ -766,14 +787,14 @@ void AppDetailPage::render(const PageRenderContext &context, const AppDetailView
     label(document, model.state, 25, y, 285, 17, state_font,
           app.installed ? 0xE6EDF3 : 0xB1BAC4, LV_LABEL_LONG_DOT);
     y += 23;
-    box(document, 10, y, 300, 1, 0x1E2A30, 0x1E2A30, 0);
-    y += 7;
-    lv_obj_t *description = label(document, model.description, 10, y, 300, LV_SIZE_CONTENT,
-                                  store_font(model.description, 12), 0xC9D1D9,
-                                  LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_line_space(description, 2, 0);
-    lv_obj_update_layout(description);
-    y += lv_obj_get_height(description) + 10;
+
+    detail_field(document, "VERSION", model.version, 10, y, 146, kVersionColor);
+    detail_field(document, "MAINTAINER", model.author, 164, y, 146, kMaintainerColor,
+                 &author_marquee_, app.id + model.author);
+    y += 34;
+    detail_field(document, "SIZE", app.size, 10, y, 146, kSizeColor);
+    detail_field(document, "UPDATED", model.updated, 164, y, 146, kDateColor);
+    y += 40;
 
     media.normalize_images(app.id, static_cast<int>(screenshots.size()));
     if (!screenshots.empty()) {

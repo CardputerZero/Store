@@ -32,6 +32,7 @@ struct CatalogDisplayViewModel {
     std::string author;
     std::string size;
     std::string updated;
+    std::string description;
     std::string empty_message;
     int selected_index = 0;
     int app_count = 0;

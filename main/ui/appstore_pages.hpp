@@ -20,10 +20,12 @@ namespace appstore_ui {
 void render_exit_hint(lv_obj_t *root);
 
 namespace catalog_header {
-constexpr int kCenterY = 34;
-constexpr int kCountIconX = 258;
-constexpr int kCountIconSize = 24;
-constexpr int kCountX = kCountIconX + kCountIconSize + 4;
+constexpr int kCenterY = 30;
+// Left column: category selector on top, icon and package facts below it.
+constexpr int kLeftWidth = 100;
+// Right column: app name in the header row, description underneath.
+constexpr int kRightX = 106;
+constexpr int kRightWidth = 320 - kRightX - 4;
 } // namespace catalog_header
 
 // Middle of a glyph's ink, measured from the top of the font's line box.

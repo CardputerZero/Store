@@ -17,7 +17,7 @@ void shortcut_label(lv_obj_t *root, int center_x,
     lv_obj_t *label = lv_label_create(root);
     lv_obj_set_pos(label, center_x - width / 2, 151);
     lv_obj_set_size(label, width, 18);
-    lv_obj_set_style_text_font(label, store_font(text, 12), 0);
+    lv_obj_set_style_text_font(label, store_font(text, 12, true), 0);
     lv_obj_set_style_text_color(label, lv_color_hex(active ? color : 0x8E8E93), 0);
     lv_obj_set_style_text_letter_space(label, 0, 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);

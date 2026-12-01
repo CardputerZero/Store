@@ -15,9 +15,11 @@
 namespace appstore_ui {
 namespace {
 
-constexpr int kHomeIconX = 39;
-constexpr int kHomeIconY = 65;
-constexpr int kHomeIconSize = 60;
+// Medium icon in the left column; the package facts go underneath it.
+constexpr int kHomeIconX = 30;
+constexpr int kHomeIconY = 42;
+constexpr int kHomeIconSize = 48;
+constexpr int kHomeArrowX = 8;
 constexpr uint32_t kStatusVisibleMs = 6000;
 
 lv_obj_t *label(lv_obj_t *parent, const std::string &text, int x, int y, int w, int h,
@@ -139,42 +141,35 @@ void AppStorePresenter::draw_category_selector(lv_obj_t *root)
                          14, font->line_height, font, 0xFF6A3D);
         }
     };
-    draw_chevron("store_arrow_left.png", "<", 14);
+    draw_chevron("store_arrow_left.png", "<", 2);
     const std::string category = appstore::upper_ascii(session_.catalog.current_category_name());
-    const lv_font_t *font = store_font(category, 14, true);
-    marquee_label(root, category, 28, catalog_header::kCenterY - glyph_middle(font, 'H'),
-                  86, font->line_height, font, 0xFFFFFF,
+    const lv_font_t *font = store_font(category, 12, true);
+    marquee_label(root, category, 14, catalog_header::kCenterY - glyph_middle(font, 'H'),
+                  catalog_header::kLeftWidth - 28, font->line_height, font, 0xFFFFFF,
                   category_marquee_, category, LV_TEXT_ALIGN_CENTER);
-    draw_chevron("store_arrow_right.png", ">", 116);
-    if (!draw_store_icon(root, images_, catalog_header::kCountIconX,
-                         catalog_header::kCenterY - catalog_header::kCountIconSize / 2,
-                         catalog_header::kCountIconSize)) {
-        const lv_font_t *icon_font = &lv_font_montserrat_14;
-        label(root, LV_SYMBOL_LIST, catalog_header::kCountIconX,
-              catalog_header::kCenterY - icon_font->line_height / 2,
-              catalog_header::kCountIconSize, icon_font->line_height, icon_font, 0xFFFFFF);
-    }
+    draw_chevron("store_arrow_right.png", ">", catalog_header::kLeftWidth - 12);
 }
 
 void AppStorePresenter::draw_home_icon_panel(lv_obj_t *root,
                                               const appstore::StoreApp *app)
 {
-    const int arrow_x = kHomeIconX + (kHomeIconSize - 14) / 2;
-    if (!images_.draw_packaged(root, "store_arrow_up.png", arrow_x, 48))
-        center_strong_label(root, "^", kHomeIconX + 16, 46, 28, 18,
-                            &lv_font_montserrat_20, 0xFF6A3D);
+    // Up/down hints sit beside the icon so the column below stays free for text.
+    if (!images_.draw_packaged(root, "store_arrow_up.png", kHomeArrowX, kHomeIconY + 4))
+        center_strong_label(root, "^", kHomeArrowX - 4, kHomeIconY + 2, 20, 18,
+                            &lv_font_montserrat_14, 0xFF6A3D);
     if (!app) {
-        center_strong_label(root, "-", kHomeIconX + 22, kHomeIconY + 24, 24, 22,
+        center_strong_label(root, "-", kHomeIconX + 12, kHomeIconY + 14, 24, 22,
                             &lv_font_montserrat_20, 0x9A9A9A);
     } else if (!images_.draw_app_icon(root, session_.app_dir, *app,
                                       kHomeIconX, kHomeIconY, kHomeIconSize)) {
-        center_strong_label(root, app_initial(*app), kHomeIconX, kHomeIconY + 21,
+        center_strong_label(root, app_initial(*app), kHomeIconX, kHomeIconY + 14,
                             kHomeIconSize, 28, &lv_font_montserrat_20,
                             app->installed ? 0x52D05D : 0xFFFFFF);
     }
-    if (!images_.draw_packaged(root, "store_arrow_down.png", arrow_x, 136))
-        center_strong_label(root, "v", kHomeIconX + 16, 134, 28, 18,
-                            &lv_font_montserrat_20, 0xFF6A3D);
+    if (!images_.draw_packaged(root, "store_arrow_down.png", kHomeArrowX,
+                               kHomeIconY + kHomeIconSize - 14))
+        center_strong_label(root, "v", kHomeArrowX - 4, kHomeIconY + kHomeIconSize - 18, 20, 18,
+                            &lv_font_montserrat_14, 0xFF6A3D);
 }
 
 bool AppStorePresenter::draw_detail_background(lv_obj_t *root,
