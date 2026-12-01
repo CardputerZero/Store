@@ -633,9 +633,9 @@ void CatalogDisplayPage::render(const PageRenderContext &context,
         facts_y += facts_step;
         label(root, model.size, kFactsX, facts_y, kFactsWidth, facts_font->line_height,
               store_font(model.size, 12, true), kSizeColor, LV_LABEL_LONG_DOT);
-        facts_y += facts_step;
-        if (model.update_available && facts_y + 11 <= kBottomY)
-            label(root, "UPDATE", kFactsX, facts_y, kFactsWidth, 11,
+        // Fixed spot at the bottom of the column, so it always fits.
+        if (model.update_available)
+            label(root, "UPDATE", kFactsX, kBottomY - 11, kFactsWidth, 11,
                   &lv_font_montserrat_10, 0xF0B429);
 
         // Everything else on the right is the description, no scrolling needed.
