@@ -429,12 +429,8 @@ std::string local_timezone_name()
             return value;
         }
     }
-    std::ifstream timezone_file("/etc/timezone");
-    std::string value;
-    if (std::getline(timezone_file, value)) {
-        value = trimmed_copy(value);
-        if (!value.empty()) return value;
-    }
+    // /etc/localtime is what timedatectl changes; /etc/timezone is often left at the
+    // factory value (Asia/Shanghai), so only use it when /etc/localtime says nothing.
     std::error_code error;
     const fs::path symlink = fs::read_symlink("/etc/localtime", error);
     if (!error) {
@@ -446,6 +442,12 @@ std::string local_timezone_name()
     if (!error) {
         const std::string zone = timezone_from_zoneinfo_path(canonical.string());
         if (!zone.empty()) return zone;
+    }
+    std::ifstream timezone_file("/etc/timezone");
+    std::string value;
+    if (std::getline(timezone_file, value)) {
+        value = trimmed_copy(value);
+        if (!value.empty()) return value;
     }
     return "";
 }
