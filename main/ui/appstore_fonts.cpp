@@ -16,7 +16,7 @@ namespace {
 // resource directory (device or SDL), so Store does not depend on an image's
 // package layout.
 constexpr const char *kLatinSansFont = "DejaVuSans.ttf";
-constexpr const char *kCjkSansFont = "NotoSansCJK-Regular.ttc";
+constexpr const char *kCjkSansFont = "NotoSansCJK-Regular.ttf";
 constexpr const char *kLegacyCjkSansFont = "AlibabaPuHuiTi-3-55-Regular.ttf";
 constexpr const char *kLatinSerifFont = "DejaVuSerif.ttf";
 constexpr const char *kCjkSerifFont = "NotoSerifCJK-Regular.ttc";

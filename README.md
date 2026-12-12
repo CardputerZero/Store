@@ -221,7 +221,7 @@ The default device paths are:
 ```text
 /usr/share/APPLaunch/share/font/DejaVuSans.ttf
 /usr/share/APPLaunch/share/font/DejaVuSerif.ttf
-/usr/share/APPLaunch/share/font/NotoSansCJK-Regular.ttc
+/usr/share/APPLaunch/share/font/NotoSansCJK-Regular.ttf
 /usr/share/APPLaunch/share/font/NotoSerifCJK-Regular.ttc
 ```
 
