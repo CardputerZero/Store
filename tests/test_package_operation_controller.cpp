@@ -126,7 +126,9 @@ int main()
     assert(session.status.value() == "Installed. Exit Store to test.");
 
     service.state().begin("uninstall", "demo", "Demo", 300);
+    exit.job_cancel_sent() = true;
     controller.finish("PACKAGE_RESULT\tUNINSTALLED\tdemo\tDemo\t\n", 0);
+    assert(!exit.job_cancel_sent());
     assert(!session.catalog.apps()[0].installed);
     assert(session.status.value() == "Deleted");
     assert(session.screen == Screen::Home);

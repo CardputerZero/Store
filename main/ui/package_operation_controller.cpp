@@ -202,6 +202,7 @@ void PackageOperationController::finish(const std::string &output, int result_co
         session_.status.value() = "Done";
     }
     job_.reset();
+    exit_.job_cancel_sent() = false;
     if (!dependencies_.exit_requested || !dependencies_.exit_requested()) {
         if (dependencies_.request_summary) dependencies_.request_summary();
         const bool removed = action == "uninstall" ||
@@ -249,7 +250,7 @@ void PackageOperationController::poll_backend(uint32_t now)
                     const int cancel_rc = dependencies_.cancel_sudo
                         ? dependencies_.cancel_sudo(job_.sudo_request_id) : -1;
                     if (cancel_rc == 0 || cancel_rc == -ENOENT) {
-                        exit_.job_cancel_sent() = true;
+                        if (exiting) exit_.job_cancel_sent() = true;
                         job_.cancel_sent = true;
                         session_.status.value() = "Cancelling package operation...";
                     } else {
