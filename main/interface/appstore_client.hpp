@@ -76,6 +76,8 @@ struct SummaryData {
     std::string warning;
     bool saw_meta = false;
     bool package_running = false;
+    bool package_status_only = false;
+    bool package_status_valid = false;
 };
 
 struct RegionData {
@@ -149,6 +151,7 @@ RegistryConfig load_registry_config();
 bool replace_registry_config(const RegistryConfig &config);
 bool clear_cached_catalog();
 SummaryData load_summary(SortRule rule);
+SummaryData load_package_status();
 RegistryData load_registries(const std::string &fallback_registry_url);
 
 }  // namespace appstore

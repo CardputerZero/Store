@@ -498,6 +498,36 @@ bool clear_cached_catalog()
     return rc == 0;
 }
 
+SummaryData load_package_status()
+{
+    SummaryData data;
+    data.package_status_only = true;
+    int rc = -1;
+    const std::string output = backend_capture({"--package-status"}, &rc);
+    if (rc != 0) {
+        std::fprintf(stderr, "[Store UI] package status failed rc=%d bytes=%zu preview=%s\n",
+                     rc, output.size(), preview_output(output).c_str());
+        return data;
+    }
+    std::istringstream stream(output);
+    std::string line;
+    while (std::getline(stream, line)) {
+        auto fields = split_tab(line);
+        if (fields.empty()) continue;
+        if (fields[0] == "PACKAGE_RUNNING") {
+            data.package_running = true;
+            data.package_status_valid = true;
+            break;
+        }
+        if (fields[0] == "PACKAGE_IDLE") {
+            data.package_running = false;
+            data.package_status_valid = true;
+            break;
+        }
+    }
+    return data;
+}
+
 SummaryData load_summary(SortRule rule)
 {
     SummaryData data;

@@ -1156,6 +1156,22 @@ json find_app(const std::string &wanted)
 bool try_lock_transaction(int &fd, bool *busy = nullptr);
 void unlock_transaction(int fd);
 
+std::string package_status_output()
+{
+    std::ostringstream out;
+    int lock_fd = -1;
+    bool busy = false;
+    const bool locked = try_lock_transaction(lock_fd, &busy);
+    if (locked) unlock_transaction(lock_fd);
+    if (!locked && busy) {
+        const json pending = read_json(pending_path());
+        emit(out, "PACKAGE_RUNNING", pending.value("action", ""), pending.value("package", ""));
+    } else {
+        emit(out, "PACKAGE_IDLE");
+    }
+    return out.str();
+}
+
 std::string summary_output()
 {
     std::ostringstream out;
@@ -2413,6 +2429,7 @@ std::string dispatch(const std::vector<std::string> &args, int &rc)
         if (command == "--summary-sync-if-empty" && load_records(false).empty()) sync_all();
         return summary_output();
     }
+    if (command == "--package-status") return package_status_output();
     if (command == "--registries") return registries_output();
     if (command == "--regions") return regions_output();
     if (command == "--sync-status") {

@@ -22,6 +22,7 @@ class AppStoreTaskService
 {
 public:
     using SummaryLoader = std::function<appstore::SummaryData(appstore::SortRule)>;
+    using PackageStatusLoader = std::function<appstore::SummaryData()>;
     using RegistryLoader = std::function<appstore::RegistryData(const std::string &)>;
     using BackendCapture =
         std::function<std::string(const std::vector<std::string> &, int *)>;
@@ -35,6 +36,7 @@ public:
 
     TaskStartResult request_summary(appstore::SortRule rule, SummaryLoader loader,
                                     SummaryPurpose purpose = SummaryPurpose::Regular);
+    TaskStartResult request_package_status(PackageStatusLoader loader);
     TaskStartResult request_registry_refresh(std::string fallback, RegistryLoader loader);
     TaskStartResult start_registry_operation(RegistryOpRequest request);
     TaskStartResult start_sync(bool refresh_registries_after);

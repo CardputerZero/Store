@@ -92,6 +92,7 @@ including HTTPS CONNECT tunneling.
 
 ```bash
 ./M5CardputerZero-AppStore --summary
+./M5CardputerZero-AppStore --package-status
 ./M5CardputerZero-AppStore --registries
 ./M5CardputerZero-AppStore --regions
 ./M5CardputerZero-AppStore --set-region CN
@@ -119,8 +120,9 @@ file replacement. AppStore reconciles them against the dpkg database on backend
 startup and during summary refresh, so an interrupted finalize stage can be
 completed after a restart. While a pending transaction still holds the lock,
 `--summary` reports `WARN Package installation still running` plus
-`PACKAGE_RUNNING <action> <package>`, and the UI refreshes the summary
-periodically until finalization completes. An interrupted transaction that
+`PACKAGE_RUNNING <action> <package>`. While that flag is set the UI polls the
+lightweight `--package-status` command (which only checks the pending file and
+transaction lock) and refreshes the full summary once the helper exits. An interrupted transaction that
 provably left the installed package state unchanged is cleared so it cannot
 block later operations. A transaction remains pending when its outcome cannot be
 determined; its diagnostic is reported again on the next reconciliation.

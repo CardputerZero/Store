@@ -58,16 +58,30 @@ int main()
     assert(tasks.sync().take_result(sync_request, sync_output));
     assert(sync_request.refresh_registries_after && sync_output == "SYNC\t1\n");
 
+    assert(service.request_package_status([]() {
+               appstore::SummaryData status;
+               status.package_status_only = true;
+               status.package_status_valid = true;
+               status.package_running = true;
+               return status;
+           }) == appstore_ui::TaskStartResult::Started);
+    wait_for_worker(3);
+    appstore_ui::SummaryRequest status_request;
+    appstore::SummaryData status;
+    assert(tasks.summary().take_result(status_request, status));
+    assert(status_request.purpose == appstore_ui::SummaryPurpose::PackageStatus);
+    assert(status.package_status_only && status.package_status_valid && status.package_running);
+
     assert(service.start_plan("install", "app-id", appstore_ui::Screen::Detail) ==
            appstore_ui::TaskStartResult::Started);
-    wait_for_worker(3);
+    wait_for_worker(4);
     appstore_ui::PlanRequest plan_request;
     appstore_ui::PlanResult plan_result;
     assert(tasks.plan().take_result(plan_request, plan_result));
     assert(plan_request.app_id == "app-id" && plan_result.rc == 0);
 
     assert(service.start_screenshots("app-id") == appstore_ui::TaskStartResult::Started);
-    wait_for_worker(4);
+    wait_for_worker(5);
     appstore_ui::ScreenshotRequest screenshot_request;
     appstore_ui::ScreenshotResult screenshot_result;
     assert(service.take_screenshots(screenshot_request, screenshot_result));

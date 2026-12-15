@@ -44,7 +44,7 @@ struct RegistryOpResult {
 
 struct RegistryRefreshRequest { std::string fallback; };
 struct SyncRequest { bool refresh_registries_after = false; };
-enum class SummaryPurpose { Regular, StartupCatalog };
+enum class SummaryPurpose { Regular, StartupCatalog, PackageStatus };
 struct SummaryRequest {
     appstore::SortRule rule = appstore::SortRule::Default;
     SummaryPurpose purpose = SummaryPurpose::Regular;

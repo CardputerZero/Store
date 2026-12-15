@@ -46,12 +46,52 @@ void AppStoreRequestCoordinator::request_summary(SummaryPurpose purpose)
     log("summary refresh started rule=" + std::to_string(static_cast<int>(rule)));
 }
 
+void AppStoreRequestCoordinator::request_package_status()
+{
+    if (dependencies_.exit_requested && dependencies_.exit_requested()) return;
+    const TaskStartResult started =
+        tasks_.request_package_status(dependencies_.load_package_status);
+    if (started == TaskStartResult::Deferred) {
+        log("package status refresh deferred: already running");
+        return;
+    }
+    if (started == TaskStartResult::Failed) {
+        log("package status refresh failed: worker start");
+        return;
+    }
+}
+
 bool AppStoreRequestCoordinator::poll_summary()
 {
     SummaryRequest request;
     appstore::SummaryData summary;
     std::optional<SummaryRequest> deferred;
     if (!tasks_.take_summary(request, summary, &deferred)) return false;
+    if (request.purpose == SummaryPurpose::PackageStatus) {
+        if (summary.package_status_valid) {
+            package_status_failures_ = 0;
+            const bool was_running = session_.package_running;
+            session_.package_running = summary.package_running;
+            const std::string warning = "Package installation still running";
+            if (summary.package_running) {
+                if (session_.status.value() != warning) session_.status.value() = warning;
+            } else if (session_.status.value() == warning) {
+                session_.status.value().clear();
+            }
+            if (was_running && !summary.package_running) request_summary();
+        } else if (++package_status_failures_ >= 5) {
+            log("package status polling stopped after repeated failures");
+            package_status_failures_ = 0;
+            session_.package_running = false;
+            if (session_.status.value() == "Package installation still running")
+                session_.status.value().clear();
+        }
+        if (deferred) {
+            if (deferred->purpose == SummaryPurpose::PackageStatus) request_package_status();
+            else request_summary(deferred->purpose);
+        }
+        return true;
+    }
     log("summary refresh completed apps=" + std::to_string(summary.apps.size()) +
         " categories=" + std::to_string(summary.categories.size()));
     catalog_.apply_summary(summary);
@@ -59,7 +99,10 @@ bool AppStoreRequestCoordinator::poll_summary()
         session_.sync.startup_active = false;
         if (session_.screen == Screen::StartupSync) session_.screen = Screen::Home;
     }
-    if (deferred) request_summary(deferred->purpose);
+    if (deferred) {
+        if (deferred->purpose == SummaryPurpose::PackageStatus) request_package_status();
+        else request_summary(deferred->purpose);
+    }
     return true;
 }
 

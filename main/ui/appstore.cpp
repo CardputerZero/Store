@@ -231,7 +231,7 @@ void AppStoreApp::refresh()
             runtime_.package_jobs.state().running, runtime_.exit.requested(),
             start, pending_refresh_tick_)) {
         pending_refresh_tick_ = start;
-        request_coordinator_.request_summary();
+        request_coordinator_.request_package_status();
     }
     const bool screenshots = poll_screenshots();
     const uint32_t elapsed = lv_tick_elaps(start);
@@ -443,6 +443,7 @@ AppStoreApp::AppStoreApp()
       request_coordinator_(
           runtime_.session, runtime_.task_service, catalog_actions_, detail_actions_,
           {[](SortRule rule) { return load_summary(rule); },
+           []() { return load_package_status(); },
            []() { return g_runtime.exit.requested(); },
            [](const std::string &message) {
                std::fprintf(stderr, "[Store UI] %s\n", message.c_str());

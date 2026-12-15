@@ -665,8 +665,15 @@ static void package_cases() {
     CHECK(std::chrono::steady_clock::now()-summary_started<std::chrono::seconds(5));
     CHECK(has(held_summary,"PACKAGE_RUNNING\tinstall\tdemo-package"));
     CHECK(has(held_summary,"WARN\tPackage installation still running"));
+    const auto status_started=std::chrono::steady_clock::now();
+    Result held_status=call({"--package-status"});
+    CHECK(held_status.rc==0&&has(held_status,"PACKAGE_RUNNING\tinstall\tdemo-package"));
+    CHECK(!has(held_status,"META\t")&&!has(held_status,"APP\t"));
+    CHECK(std::chrono::steady_clock::now()-status_started<std::chrono::seconds(2));
     unsetenv("M5APPSTORE_LOCK_TIMEOUT");
     kill(holder,SIGTERM); int holder_status=0; CHECK(waitpid(holder,&holder_status,0)==holder); fs::remove(pending);
+    Result idle_status=call({"--package-status"});
+    CHECK(idle_status.rc==0&&has(idle_status,"PACKAGE_IDLE")&&!has(idle_status,"PACKAGE_RUNNING"));
     CHECK(call({"--install","demo"}).rc!=0); CHECK(has(call({"--package-helper","install"}),"package helper requires root"));
 }
 int main(int argc,char **argv) {
