@@ -27,7 +27,7 @@ inline bool package_cancel_requested(const std::string &pending_path,
 {
     if (pending_path.empty() || transaction_id.empty()) return false;
     const std::string path = package_cancel_marker_path(pending_path);
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) return false;
     struct stat info {};
     if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) ||
@@ -54,8 +54,14 @@ inline bool write_package_cancel_marker(const std::string &pending_path,
     if (pending_path.empty() || transaction_id.empty()) return false;
     const std::string path = package_cancel_marker_path(pending_path);
     const int fd = ::open(path.c_str(),
-                          O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+                          O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
     if (fd < 0) return false;
+    struct stat info {};
+    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) ||
+        ::ftruncate(fd, 0) != 0) {
+        ::close(fd);
+        return false;
+    }
     const std::string content = transaction_id + "\n";
     size_t offset = 0;
     while (offset < content.size()) {
@@ -77,6 +83,13 @@ inline void clear_package_cancel_marker(const std::string &pending_path)
     if (pending_path.empty()) return;
     const std::string path = package_cancel_marker_path(pending_path);
     ::unlink(path.c_str());
+}
+
+inline bool sudo_result_needs_cancel_marker(bool timed_out, bool cancelled, bool exec_failed)
+{
+    (void)cancelled;
+    (void)exec_failed;
+    return timed_out;
 }
 
 } // namespace appstore

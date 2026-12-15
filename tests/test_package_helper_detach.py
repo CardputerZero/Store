@@ -179,9 +179,10 @@ printf 'installed\\n' > "$FAKE_STATE"
             print("helper did not start fake dpkg under pty", file=sys.stderr)
             return 1
         os.close(master)
+        os.kill(pid, signal.SIGTERM)
         rc = wait_child(pid, 5)
         if rc != 0:
-            print(f"helper did not survive pty hangup: rc={rc}", file=sys.stderr)
+            print(f"helper did not survive pty hangup and forwarded SIGTERM: rc={rc}", file=sys.stderr)
             return 1
         with open(pending, encoding="utf-8") as handle:
             completed = json.load(handle)

@@ -9,6 +9,7 @@
 #include "lvgl/lvgl.h"
 #include "package_cancel_marker.hpp"
 
+#include <cerrno>
 #include <vector>
 #if defined(__linux__)
 #include <unistd.h>
@@ -50,7 +51,9 @@ void SudoPackageRunner::request_cancel_marker()
 
 int SudoPackageRunner::cancel(uint64_t request_id)
 {
-    request_cancel_marker();
+    if (!job_.pending_path.empty() && !job_.transaction_id.empty() &&
+        !appstore::write_package_cancel_marker(job_.pending_path, job_.transaction_id))
+        return -EIO;
     return cp0_sudo_cancel(request_id);
 }
 
@@ -66,7 +69,11 @@ void SudoPackageRunner::complete(cp0_sudo_result_t result, int exit_code)
         job_.start_tick = lv_tick_get();
         return;
     }
-    if (result != CP0_SUDO_RESULT_AUTH_FAILED) request_cancel_marker();
+    if (appstore::sudo_result_needs_cancel_marker(
+            result == CP0_SUDO_RESULT_TIMED_OUT,
+            result == CP0_SUDO_RESULT_CANCELLED,
+            result == CP0_SUDO_RESULT_EXEC_FAILED))
+        request_cancel_marker();
     if (result == CP0_SUDO_RESULT_AUTH_FAILED)
         job_.append_output("ERROR\tSudo authentication failed after 3 attempts\n");
     else if (result == CP0_SUDO_RESULT_CANCELLED)

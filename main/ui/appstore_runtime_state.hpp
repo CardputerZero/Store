@@ -15,6 +15,7 @@
 #include "package_job_service.hpp"
 #include "registry_persistence_service.hpp"
 #include "shared_registry_store.hpp"
+#include "sudo_package_runner.hpp"
 #include "system_status_state.hpp"
 
 namespace appstore_ui {
@@ -27,6 +28,7 @@ public:
     ExitController exit;
     AppStoreTaskCoordinator tasks;
     PackageJobService package_jobs;
+    SudoPackageRunner sudo_runner;
     AppStoreSessionState session;
     SystemStatusState system_status;
     AppStoreImageRenderer images;

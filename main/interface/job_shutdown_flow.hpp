@@ -15,9 +15,8 @@ enum class ShutdownAction { KeepRunning, Ready, CancelPendingPrepare, CancelPrep
 
 inline ShutdownAction shutdown_action(bool quit_requested, bool job_running,
                                       bool job_pending_start, bool cancel_sent,
-                                      ShutdownJobPhase phase, bool has_sudo_request)
+                                      ShutdownJobPhase phase)
 {
-    (void)has_sudo_request;
     if (!quit_requested) return ShutdownAction::KeepRunning;
     if (!job_running && !job_pending_start) return ShutdownAction::Ready;
     if (cancel_sent) return ShutdownAction::KeepRunning;

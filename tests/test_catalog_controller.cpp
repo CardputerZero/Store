@@ -160,6 +160,14 @@ int main()
     controller.apply_summary(summary);
     assert(!session.package_running);
     assert(session.status.value().empty());
+    summary.package_running = true;
+    summary.saw_meta = true;
+    controller.apply_summary(summary);
+    assert(session.package_running);
+    appstore::SummaryData failed;
+    failed.warning = "Unable to load cache";
+    controller.apply_summary(failed);
+    assert(session.package_running);
 
     std::cout << "catalog controller tests passed\n";
 }

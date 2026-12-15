@@ -551,7 +551,7 @@ static void package_stream_cases() {
         {"/bin/sh", "-c", "exec sleep 30"}, 20,
         [](const std::string &){}, nullptr,
         [&]() { return ++cancel_polls >= 2; });
-    CHECK(rc == 130);
+    CHECK(rc == appstore::package_stream::kCancelledExitCode);
     CHECK(std::chrono::steady_clock::now() - cancel_started < std::chrono::seconds(6));
 }
 static void complete(const fs::path &p) { json v=load(p);v["helper_completed"]=true;save(p,v); }

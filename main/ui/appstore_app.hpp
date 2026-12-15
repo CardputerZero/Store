@@ -87,7 +87,6 @@ private:
     SyncController sync_actions_;
     AppStoreInputController input_controller_;
     AppStoreLvglEventAdapter event_adapter_;
-    SudoPackageRunner sudo_runner_;
     PackageOperationController package_operations_;
     AppStoreRefreshCoordinator refresh_coordinator_;
     AppStoreViewModelFactory view_models_;

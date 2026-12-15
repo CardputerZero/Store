@@ -288,6 +288,7 @@ int run_bounded(const std::vector<std::string> &args, int timeout_seconds,
         if (getppid() != parent) _exit(128 + SIGTERM);
 #endif
         apply_child_locale();
+        package_stream::reset_child_signals();
         auto view = argv_view(args);
         execvp(view[0], const_cast<char *const *>(view.data()));
         _exit(127);
@@ -344,6 +345,7 @@ int run_cancellable(const std::vector<std::string> &args, const std::atomic<bool
         if (getppid() != parent) _exit(128 + SIGTERM);
 #endif
         apply_child_locale();
+        package_stream::reset_child_signals();
         auto view = argv_view(args);
         execvp(view[0], const_cast<char *const *>(view.data()));
         _exit(127);
@@ -386,6 +388,7 @@ std::pair<int, std::string> capture(const std::vector<std::string> &args, size_t
         dup2(pipes[1], STDERR_FILENO);
         close(pipes[1]);
         apply_child_locale();
+        package_stream::reset_child_signals();
         auto view = argv_view(args);
         execvp(view[0], const_cast<char *const *>(view.data()));
         _exit(127);
@@ -1149,7 +1152,7 @@ json find_app(const std::string &wanted)
     return nullptr;
 }
 
-bool try_lock_transaction(int &fd);
+bool try_lock_transaction(int &fd, bool *busy = nullptr);
 void unlock_transaction(int fd);
 
 std::string summary_output()
@@ -1172,9 +1175,10 @@ std::string summary_output()
     const json pending = read_json(pending_path());
     if (pending.is_object() && !pending.empty()) {
         int lock_fd = -1;
-        const bool running = !try_lock_transaction(lock_fd);
-        if (!running) unlock_transaction(lock_fd);
-        if (running) {
+        bool busy = false;
+        const bool locked = try_lock_transaction(lock_fd, &busy);
+        if (locked) unlock_transaction(lock_fd);
+        if (!locked && busy) {
             emit(out, "WARN", "Package installation still running");
             emit(out, "PACKAGE_RUNNING", pending.value("action", ""), pending.value("package", ""));
         } else {
@@ -1394,15 +1398,18 @@ void lock_transaction(int &fd)
 
 // Best-effort variant for reconciliation: never block the UI behind a helper
 // that is still installing packages in the background.
-bool try_lock_transaction(int &fd)
+bool try_lock_transaction(int &fd, bool *busy)
 {
+    if (busy) *busy = false;
     ensure_dirs();
     const fs::path lock = state_dir() / "package-transaction.lock";
     fd = ::open(lock.c_str(), O_CREAT | O_RDWR, 0644);
     if (fd < 0) return false;
     if (flock(fd, LOCK_EX | LOCK_NB) == 0) return true;
+    const int error = errno;
     close(fd);
     fd = -1;
+    if (busy && (error == EWOULDBLOCK || error == EAGAIN)) *busy = true;
     return false;
 }
 
@@ -1743,13 +1750,17 @@ void discard_quarantined_scripts(json &pending)
     pending.erase("repair_quarantined_files");
 }
 
-void settle_package_triggers(json &pending)
+void settle_package_triggers(json &pending,
+                              const std::function<bool()> &cancel_requested = {})
 {
     std::printf("PROGRESS\trepair-triggers\t0\t0\t-1\tFinishing package triggers\n");
     std::fflush(stdout);
     const int result = run_bounded(
         {"dpkg", "--triggers-only", "--pending"},
-        bounded_seconds("M5APPSTORE_REPAIR_TRIGGER_TIMEOUT", 60, 300));
+        bounded_seconds("M5APPSTORE_REPAIR_TRIGGER_TIMEOUT", 60, 300),
+        cancel_requested);
+    if (result == package_stream::kCancelledExitCode)
+        throw std::runtime_error("package operation cancelled");
     pending["repair_trigger_exit_code"] = result;
     if (result != 0)
         pending["repair_warning"] = "Package triggers remain pending";
@@ -1758,9 +1769,10 @@ void settle_package_triggers(json &pending)
 }
 
 int finish_repair(json &pending, const fs::path &pending_file,
-                  const std::string &outcome, const std::string &detail)
+                  const std::string &outcome, const std::string &detail,
+                  const std::function<bool()> &cancel_requested = {})
 {
-    settle_package_triggers(pending);
+    settle_package_triggers(pending, cancel_requested);
     pending["repair_completed"] = true;
     pending["repair_completed_at"] = now_text();
     pending["repair_outcome"] = outcome;
@@ -1791,7 +1803,8 @@ int repair_package_state(json &pending, const fs::path &pending_file,
     if (package_reached_original_target(pending, state)) {
         discard_quarantined_scripts(pending);
         return finish_repair(pending, pending_file, "completed",
-                             "Interrupted package operation had already completed");
+                             "Interrupted package operation had already completed",
+                             cancel_requested);
     }
 
     const bool install_like = pending.value("action", "") != "uninstall";
@@ -1803,12 +1816,14 @@ int repair_package_state(json &pending, const fs::path &pending_file,
         // of attempting to remove a known-good package on the next run.
         discard_quarantined_scripts(pending);
         return finish_repair(pending, pending_file, "restored",
-                             "Previous package version was already restored");
+                             "Previous package version was already restored",
+                             cancel_requested);
     }
     if (install_like && state.known && !state.installed) {
         discard_quarantined_scripts(pending);
         return finish_repair(pending, pending_file, "rolled_back",
-                             "Broken package was already absent; transaction rolled back");
+                             "Broken package was already absent; transaction rolled back",
+                             cancel_requested);
     }
     if (install_like && !pending.value("repair_scripts_quarantined", false)) {
         std::printf("PROGRESS\trepair-configure\t0\t0\t-1\tConfiguring interrupted package\n");
@@ -1822,7 +1837,8 @@ int repair_package_state(json &pending, const fs::path &pending_file,
         if (package_reached_original_target(pending, state)) {
             discard_quarantined_scripts(pending);
             return finish_repair(pending, pending_file, "completed",
-                                 "Interrupted package was configured successfully");
+                                 "Interrupted package was configured successfully",
+                                 cancel_requested);
         }
     }
 
@@ -1851,7 +1867,8 @@ int repair_package_state(json &pending, const fs::path &pending_file,
             if (state.known && state.installed && state.version == previous_version) {
                 discard_quarantined_scripts(pending);
                 return finish_repair(pending, pending_file, "restored",
-                                     "Previous package version was restored");
+                                     "Previous package version was restored",
+                                     cancel_requested);
             }
         }
     }
@@ -1868,15 +1885,26 @@ int repair_package_state(json &pending, const fs::path &pending_file,
         discard_quarantined_scripts(pending);
         return finish_repair(pending, pending_file,
                              pending.value("action", "") == "uninstall" ? "completed" : "rolled_back",
-                             "Broken package was removed and the transaction was rolled back");
+                             "Broken package was removed and the transaction was rolled back",
+                             cancel_requested);
     }
 
     std::printf("PROGRESS\trepair-force-remove\t0\t0\t-1\tIsolating broken package scripts\n");
     std::fflush(stdout);
     quarantine_maintainer_scripts(pending, pending_file);
-    remove_result = run_step(
-        {"dpkg", "--force-all", "--remove", package},
-        bounded_seconds("M5APPSTORE_REPAIR_FORCE_TIMEOUT", 60, 300));
+    try {
+        remove_result = run_step(
+            {"dpkg", "--force-all", "--remove", package},
+            bounded_seconds("M5APPSTORE_REPAIR_FORCE_TIMEOUT", 60, 300));
+    } catch (...) {
+        PackageState current{};
+        try { current = package_state(package); } catch (...) {}
+        if (current.known && !current.installed)
+            discard_quarantined_scripts(pending);
+        else
+            restore_quarantined_scripts(pending, pending_file);
+        throw;
+    }
     pending["repair_force_remove_exit_code"] = remove_result;
     write_json(pending_file, pending);
     state = package_state(package);
@@ -1884,7 +1912,8 @@ int repair_package_state(json &pending, const fs::path &pending_file,
         discard_quarantined_scripts(pending);
         return finish_repair(pending, pending_file,
                              pending.value("action", "") == "uninstall" ? "completed" : "rolled_back",
-                             "Broken maintainer scripts were isolated and the package was removed");
+                             "Broken maintainer scripts were isolated and the package was removed",
+                             cancel_requested);
     }
 
     restore_quarantined_scripts(pending, pending_file);
@@ -2486,11 +2515,28 @@ int native_backend_main(int argc, char **argv)
     return rc;
 }
 
+#if !defined(_WIN32)
+static void package_helper_sigterm(int, siginfo_t *info, void *)
+{
+    if (info && info->si_pid == 1) _exit(128 + SIGTERM);
+}
+
+static void configure_package_helper_signals()
+{
+    std::signal(SIGHUP, SIG_IGN);
+    std::signal(SIGPIPE, SIG_IGN);
+    struct sigaction action {};
+    action.sa_sigaction = package_helper_sigterm;
+    action.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGTERM, &action, nullptr);
+}
+#endif
+
 int native_package_helper_main(int argc, char **argv)
 {
 #if !defined(_WIN32)
-    std::signal(SIGHUP, SIG_IGN);
-    std::signal(SIGPIPE, SIG_IGN);
+    configure_package_helper_signals();
 #endif
     std::string action, value, desktop, transaction, pending;
     bool reinstall = false;

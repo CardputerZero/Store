@@ -297,7 +297,7 @@ void AppStoreApp::navigate_back()
         case Screen::Progress:
             if (g_runtime.package_jobs.state().running || g_runtime.package_jobs.state().pending_start) {
                 if (g_runtime.package_jobs.state().phase == appstore_ui::PackageJobPhase::Sudo && g_runtime.package_jobs.state().sudo_request_id != 0) {
-                    int rc = sudo_runner_.cancel(g_runtime.package_jobs.state().sudo_request_id);
+                    int rc = runtime_.sudo_runner.cancel(g_runtime.package_jobs.state().sudo_request_id);
                     if (rc == 0) {
                         g_runtime.package_jobs.state().cancel_requested = true;
                         g_runtime.session.status.value() = "Cancelling package operation...";
@@ -472,11 +472,10 @@ AppStoreApp::AppStoreApp()
           [this](const cp0_battery_info_t &info) {
               status_controller_.apply_battery(info, lv_tick_get());
           }),
-      sudo_runner_(runtime_.package_jobs.state()),
       package_operations_(
           runtime_.session, runtime_.package_jobs, runtime_.workers, runtime_.exit,
-          {[this]() { return sudo_runner_.start(backend_executable_path()); },
-           [this](uint64_t request_id) { return sudo_runner_.cancel(request_id); },
+          {[this]() { return runtime_.sudo_runner.start(backend_executable_path()); },
+           [this](uint64_t request_id) { return runtime_.sudo_runner.cancel(request_id); },
            [this]() { request_coordinator_.request_summary(); },
            [this]() { render_current_screen(); },
            []() { return g_runtime.exit.requested(); }}),
@@ -556,7 +555,6 @@ AppStoreApp::AppStoreApp()
            [this]() { return sync_actions_.running(); },
            [this]() { return sync_actions_.cancel(); },
            []() { return cancel_package_prepare(); },
-           [this](uint64_t request_id) { return sudo_runner_.cancel(request_id); },
            [this](const std::string &output, int rc) {
                package_operations_.finish(output, rc);
            },

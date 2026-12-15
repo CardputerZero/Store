@@ -54,6 +54,10 @@ int main()
     assert(!appstore::package_cancel_requested(pending, "tx-2"));
     appstore::clear_package_cancel_marker(pending);
     assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    assert(appstore::sudo_result_needs_cancel_marker(true, false, false));
+    assert(!appstore::sudo_result_needs_cancel_marker(false, true, false));
+    assert(!appstore::sudo_result_needs_cancel_marker(false, false, true));
+    assert(!appstore::sudo_result_needs_cancel_marker(false, false, false));
     std::filesystem::remove_all(marker_dir);
 
     state.clear_backend_result(false);

@@ -39,15 +39,17 @@ never killed by the UI's sudo layer.
 
 On Linux with systemd running, the privileged package helper is launched through
 `systemd-run --scope` in a transient system scope, outside the APPLaunch service
-cgroup. The helper ignores SIGHUP and SIGPIPE, so closing the Store UI or a
-package postinst restarting `APPLaunch.service` does not kill `dpkg`/`apt`; the
-Store reconciles and finalizes the pending transaction when it runs again.
-Explicit cancellation from the progress screen and sudo/helper timeouts write a
-sibling `package-cancel` marker containing the transaction id, which the helper
-polls to stop the package-manager process group. Exiting the Store while an
-install is running leaves it active in the background; short Back/Esc on the
-progress screen is the explicit cancel. Hosts without `systemd-run` fall back to
-the direct helper command.
+cgroup. The helper ignores SIGHUP, SIGPIPE, and SIGTERM forwarded by sudo while
+the sudo parent exits, so closing the Store UI or a package postinst restarting
+`APPLaunch.service` does not kill `dpkg`/`apt`; only a system shutdown signal from
+PID 1 terminates it. The Store reconciles and finalizes the pending transaction
+when it runs again. Explicit cancellation from the progress screen and the sudo execution timeout
+write a sibling `package-cancel` marker containing the transaction id, which the
+helper polls to stop the package-manager process group; Store exit, cancellation
+of an earlier request, and service restart do not write it. Exiting the Store
+while an install is running leaves it active in the background; short Back/Esc on
+the progress screen is the explicit cancel. Hosts without `systemd-run` fall back
+to the direct helper command.
 
 Default registry:
 
@@ -112,7 +114,7 @@ available and use the same verification and record-update behavior.
 Pending transactions are stored in the AppStore state directory using atomic
 file replacement. AppStore reconciles them against the dpkg database on backend
 startup and during summary refresh, so an interrupted finalize stage can be
-completed after a restart. While the helper still holds the transaction lock,
+completed after a restart. While a pending transaction still holds the lock,
 `--summary` reports `WARN Package installation still running` plus
 `PACKAGE_RUNNING <action> <package>`, and the UI refreshes the summary
 periodically until finalization completes. An interrupted transaction that
