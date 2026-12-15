@@ -120,12 +120,13 @@ bool PackageJobState::parse_prepare_output(const std::string &output)
 }
 
 std::vector<std::string> PackageJobState::sudo_arguments(
-    const std::string &backend_executable) const
+    const std::string &backend_executable, bool detach_helper) const
 {
     return appstore::privileged_package_argv(
         backend_executable,
         {helper_action, helper_value, helper_reinstall, force_overwrite, helper_desktop,
-         transaction_id, pending_path, helper_execs});
+         transaction_id, pending_path, helper_execs},
+        detach_helper);
 }
 
 } // namespace appstore_ui

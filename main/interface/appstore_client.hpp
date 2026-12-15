@@ -75,6 +75,7 @@ struct SummaryData {
     std::vector<StoreApp> apps;
     std::string warning;
     bool saw_meta = false;
+    bool package_running = false;
 };
 
 struct RegionData {

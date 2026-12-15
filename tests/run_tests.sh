@@ -314,4 +314,5 @@ else
     "$build_dir/test_native_backend" "$native_binary"
     "$(dirname "$0")/test_native_backend.sh"
     "$(dirname "$0")/test_package_repair_helper.sh" "$native_binary"
+    "$(dirname "$0")/test_package_helper_detach.py" "$native_binary"
 fi

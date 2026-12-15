@@ -75,8 +75,8 @@ int main()
          []() { return false; }, []() { return true; }, {},
          [&](uint64_t id) { assert(id == 42); ++sudo_cancels; return 0; },
          {}, [&]() { return now; }});
-    assert(!sudo_lifecycle.should_quit());
-    assert(sudo_cancels == 1 && sudo_exit.job_cancel_sent());
+    assert(sudo_lifecycle.should_quit());
+    assert(sudo_cancels == 0 && !sudo_exit.job_cancel_sent());
     assert(finish_calls == 0);
 
     std::cout << "appstore lifecycle tests passed\n";

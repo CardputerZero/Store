@@ -37,6 +37,18 @@ request can be retried after the running helper exits. The helper execution
 timeout in the UI stays above the backend package timeout so a slow download is
 never killed by the UI's sudo layer.
 
+On Linux with systemd running, the privileged package helper is launched through
+`systemd-run --scope` in a transient system scope, outside the APPLaunch service
+cgroup. The helper ignores SIGHUP and SIGPIPE, so closing the Store UI or a
+package postinst restarting `APPLaunch.service` does not kill `dpkg`/`apt`; the
+Store reconciles and finalizes the pending transaction when it runs again.
+Explicit cancellation from the progress screen and sudo/helper timeouts write a
+sibling `package-cancel` marker containing the transaction id, which the helper
+polls to stop the package-manager process group. Exiting the Store while an
+install is running leaves it active in the background; short Back/Esc on the
+progress screen is the explicit cancel. Hosts without `systemd-run` fall back to
+the direct helper command.
+
 Default registry:
 
 ```text
@@ -100,10 +112,13 @@ available and use the same verification and record-update behavior.
 Pending transactions are stored in the AppStore state directory using atomic
 file replacement. AppStore reconciles them against the dpkg database on backend
 startup and during summary refresh, so an interrupted finalize stage can be
-completed after a restart. An interrupted transaction that provably left the
-installed package state unchanged is cleared so it cannot block later
-operations. A transaction remains pending when its outcome cannot be determined;
-its diagnostic is reported again on the next reconciliation.
+completed after a restart. While the helper still holds the transaction lock,
+`--summary` reports `WARN Package installation still running` plus
+`PACKAGE_RUNNING <action> <package>`, and the UI refreshes the summary
+periodically until finalization completes. An interrupted transaction that
+provably left the installed package state unchanged is cleared so it cannot
+block later operations. A transaction remains pending when its outcome cannot be
+determined; its diagnostic is reported again on the next reconciliation.
 
 Package commands produce tab-separated, machine-readable status records.
 `PACKAGE_JOB` describes the privileged step, `PACKAGE_RESULT` is the verified

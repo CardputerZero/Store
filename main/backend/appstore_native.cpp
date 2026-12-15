@@ -8,6 +8,7 @@
 #include "appstore_native.hpp"
 #include "appstore_package_stream.hpp"
 #include "appstore_process_entry.hpp"
+#include "package_cancel_marker.hpp"
 
 // Native registry, networking, cache, and package-management backend.
 
@@ -18,11 +19,13 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <csignal>
 #include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <map>
 #include <mutex>
@@ -271,7 +274,8 @@ int bounded_seconds(const char *name, int fallback, int maximum = 1800)
     return static_cast<int>(std::min<long>(parsed, maximum));
 }
 
-int run_bounded(const std::vector<std::string> &args, int timeout_seconds)
+int run_bounded(const std::vector<std::string> &args, int timeout_seconds,
+                const std::function<bool()> &should_cancel = {})
 {
     if (args.empty()) return -1;
     pid_t pid = fork();
@@ -292,22 +296,29 @@ int run_bounded(const std::vector<std::string> &args, int timeout_seconds)
     int status = 0;
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::seconds(std::max(1, timeout_seconds));
+    auto stop_child = [&]() {
+        kill(-pid, SIGTERM);
+        const auto kill_deadline = std::chrono::steady_clock::now() +
+            std::chrono::seconds(2);
+        for (;;) {
+            const pid_t terminated = waitpid(pid, &status, WNOHANG);
+            if (terminated == pid || (terminated < 0 && errno != EINTR)) return;
+            if (std::chrono::steady_clock::now() >= kill_deadline) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        kill(-pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    };
     for (;;) {
         const pid_t waited = waitpid(pid, &status, WNOHANG);
         if (waited == pid) break;
         if (waited < 0 && errno != EINTR) return -1;
+        if (should_cancel && should_cancel()) {
+            stop_child();
+            return package_stream::kCancelledExitCode;
+        }
         if (std::chrono::steady_clock::now() >= deadline) {
-            kill(-pid, SIGTERM);
-            const auto kill_deadline = std::chrono::steady_clock::now() +
-                std::chrono::seconds(2);
-            do {
-                const pid_t terminated = waitpid(pid, &status, WNOHANG);
-                if (terminated == pid) return 124;
-                if (terminated < 0 && errno != EINTR) return 124;
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            } while (std::chrono::steady_clock::now() < kill_deadline);
-            kill(-pid, SIGKILL);
-            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            stop_child();
             return 124;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1138,6 +1149,9 @@ json find_app(const std::string &wanted)
     return nullptr;
 }
 
+bool try_lock_transaction(int &fd);
+void unlock_transaction(int fd);
+
 std::string summary_output()
 {
     std::ostringstream out;
@@ -1156,9 +1170,18 @@ std::string summary_output()
     if (failed) emit(out, "WARN", "Registry unavailable");
     else if (cached) emit(out, "WARN", "Registry offline; using cached catalog");
     const json pending = read_json(pending_path());
-    if (pending.is_object() && !pending.empty())
-        emit(out, "WARN", "Interrupted " + pending.value("action", std::string("package operation")) +
-             " pending; retry it from app details");
+    if (pending.is_object() && !pending.empty()) {
+        int lock_fd = -1;
+        const bool running = !try_lock_transaction(lock_fd);
+        if (!running) unlock_transaction(lock_fd);
+        if (running) {
+            emit(out, "WARN", "Package installation still running");
+            emit(out, "PACKAGE_RUNNING", pending.value("action", ""), pending.value("package", ""));
+        } else {
+            emit(out, "WARN", "Interrupted " + pending.value("action", std::string("package operation")) +
+                 " pending; retry it from app details");
+        }
+    }
     std::vector<std::string> categories = {"All", "Installed"};
     for (const auto &app : apps) for (const auto &category : string_list(app.value("categories", json::array())))
         if (category != "Recommended" &&
@@ -1468,6 +1491,7 @@ std::string prepare_package(const std::string &action, const std::string &id, in
     int fd = -1;
     try {
         lock_transaction(fd);
+        clear_package_cancel_marker(pending_path().string());
         g_package_cancel = false;
         json pending = read_json(pending_path());
         if (pending.is_object() && pending.value("repair_requested", false) &&
@@ -1750,11 +1774,18 @@ int finish_repair(json &pending, const fs::path &pending_file,
     return 0;
 }
 
-int repair_package_state(json &pending, const fs::path &pending_file)
+int repair_package_state(json &pending, const fs::path &pending_file,
+                         const std::function<bool()> &cancel_requested = {})
 {
     const std::string package = pending.value("package", "");
     if (!valid_debian_package_name(package))
         throw std::runtime_error("invalid Debian package name in repair transaction");
+    auto run_step = [&](const std::vector<std::string> &args, int timeout_seconds) {
+        const int result = run_bounded(args, timeout_seconds, cancel_requested);
+        if (result == package_stream::kCancelledExitCode)
+            throw std::runtime_error("package operation cancelled");
+        return result;
+    };
 
     PackageState state = package_state(package);
     if (package_reached_original_target(pending, state)) {
@@ -1782,7 +1813,7 @@ int repair_package_state(json &pending, const fs::path &pending_file)
     if (install_like && !pending.value("repair_scripts_quarantined", false)) {
         std::printf("PROGRESS\trepair-configure\t0\t0\t-1\tConfiguring interrupted package\n");
         std::fflush(stdout);
-        const int configure_result = run_bounded(
+        const int configure_result = run_step(
             {"dpkg", "--configure", package},
             bounded_seconds("M5APPSTORE_REPAIR_CONFIGURE_TIMEOUT", 120, 600));
         pending["repair_configure_exit_code"] = configure_result;
@@ -1811,7 +1842,7 @@ int repair_package_state(json &pending, const fs::path &pending_file)
         if (rollback_valid) {
             std::printf("PROGRESS\trepair-restore\t0\t0\t-1\tRestoring previous package version\n");
             std::fflush(stdout);
-            const int restore_result = run_bounded(
+            const int restore_result = run_step(
                 {"dpkg", "--install", rollback_deb.string()},
                 bounded_seconds("M5APPSTORE_REPAIR_RESTORE_TIMEOUT", 120, 600));
             pending["repair_restore_exit_code"] = restore_result;
@@ -1827,7 +1858,7 @@ int repair_package_state(json &pending, const fs::path &pending_file)
 
     std::printf("PROGRESS\trepair-rollback\t0\t0\t-1\tRolling back broken package\n");
     std::fflush(stdout);
-    int remove_result = run_bounded(
+    int remove_result = run_step(
         {"dpkg", "--force-remove-reinstreq", "--remove", package},
         bounded_seconds("M5APPSTORE_REPAIR_REMOVE_TIMEOUT", 60, 300));
     pending["repair_remove_exit_code"] = remove_result;
@@ -1843,7 +1874,7 @@ int repair_package_state(json &pending, const fs::path &pending_file)
     std::printf("PROGRESS\trepair-force-remove\t0\t0\t-1\tIsolating broken package scripts\n");
     std::fflush(stdout);
     quarantine_maintainer_scripts(pending, pending_file);
-    remove_result = run_bounded(
+    remove_result = run_step(
         {"dpkg", "--force-all", "--remove", package},
         bounded_seconds("M5APPSTORE_REPAIR_FORCE_TIMEOUT", 60, 300));
     pending["repair_force_remove_exit_code"] = remove_result;
@@ -1875,6 +1906,16 @@ int package_helper(const std::string &action, const std::string &value, bool rei
     fs::path path = pending_file.empty() ? pending_path() : fs::path(pending_file);
     bool transaction_validated = false;
     bool repairing = false;
+    bool cancel_seen = false;
+    auto last_cancel_check = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    auto cancel_requested = [&]() {
+        if (cancel_seen) return true;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_cancel_check < std::chrono::milliseconds(500)) return false;
+        last_cancel_check = now;
+        cancel_seen = package_cancel_requested(path.string(), transaction);
+        return cancel_seen;
+    };
     try {
         if (geteuid() != 0) throw std::runtime_error("package helper requires root");
         if (fs::weakly_canonical(path) != fs::weakly_canonical(privileged_pending_path()))
@@ -1907,7 +1948,7 @@ int package_helper(const std::string &action, const std::string &value, bool rei
         pending.erase("helper_timed_out");
         write_json(path, pending);
         if (repairing) {
-            const int result = repair_package_state(pending, path);
+            const int result = repair_package_state(pending, path, cancel_requested);
             if (result != 0)
                 throw std::runtime_error("package repair failed with exit code " +
                                          std::to_string(result));
@@ -1983,7 +2024,7 @@ int package_helper(const std::string &action, const std::string &value, bool rei
             std::fflush(stdout);
         };
         const int result = package_stream::run_streaming_command(
-            command, timeout_seconds, on_line, on_heartbeat);
+            command, timeout_seconds, on_line, on_heartbeat, cancel_requested);
         if (result != 0) {
             pending["helper_failed"] = true;
             pending["helper_exit_code"] = result;
@@ -1992,6 +2033,8 @@ int package_helper(const std::string &action, const std::string &value, bool rei
             write_json(path, pending);
             if (result == 124)
                 throw std::runtime_error(package_stream::timeout_failure_message(timeout_seconds));
+            if (result == package_stream::kCancelledExitCode)
+                throw std::runtime_error("package operation cancelled");
             throw std::runtime_error(package_stream::failure_message(result, last_error));
         }
         const PackageState resulting_state = package_state(pending.value("package", ""));
@@ -2445,6 +2488,10 @@ int native_backend_main(int argc, char **argv)
 
 int native_package_helper_main(int argc, char **argv)
 {
+#if !defined(_WIN32)
+    std::signal(SIGHUP, SIG_IGN);
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
     std::string action, value, desktop, transaction, pending;
     bool reinstall = false;
     bool force_overwrite = false;

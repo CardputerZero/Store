@@ -545,6 +545,14 @@ static void package_stream_cases() {
     CHECK(progress_output.find("PROGRESS\tdependencies\t0\t0\t10\tDownloading dependencies: Connecting\n")!=std::string::npos);
     CHECK(progress_output.find("PROGRESS\tpackage-manager\t0\t0\t40\tUnpacking flint\n")!=std::string::npos);
     CHECK(progress_output.find("PROGRESS\tpackage-manager\t0\t0\t-1\tUnpacking flint (1.0)\n")!=std::string::npos);
+    int cancel_polls = 0;
+    const auto cancel_started = std::chrono::steady_clock::now();
+    rc = appstore::package_stream::run_streaming_command(
+        {"/bin/sh", "-c", "exec sleep 30"}, 20,
+        [](const std::string &){}, nullptr,
+        [&]() { return ++cancel_polls >= 2; });
+    CHECK(rc == 130);
+    CHECK(std::chrono::steady_clock::now() - cancel_started < std::chrono::seconds(6));
 }
 static void complete(const fs::path &p) { json v=load(p);v["helper_completed"]=true;save(p,v); }
 static json pending_job(const std::string &id, bool previously_installed=false, const std::string &previous_version="") {
@@ -655,6 +663,8 @@ static void package_cases() {
     Result held_summary=call({"--summary"});
     CHECK(held_summary.rc==0);
     CHECK(std::chrono::steady_clock::now()-summary_started<std::chrono::seconds(5));
+    CHECK(has(held_summary,"PACKAGE_RUNNING\tinstall\tdemo-package"));
+    CHECK(has(held_summary,"WARN\tPackage installation still running"));
     unsetenv("M5APPSTORE_LOCK_TIMEOUT");
     kill(holder,SIGTERM); int holder_status=0; CHECK(waitpid(holder,&holder_status,0)==holder); fs::remove(pending);
     CHECK(call({"--install","demo"}).rc!=0); CHECK(has(call({"--package-helper","install"}),"package helper requires root"));

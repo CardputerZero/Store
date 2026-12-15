@@ -538,6 +538,8 @@ SummaryData load_summary(SortRule rule)
         } else if (fields[0] == "WARN" && fields.size() >= 2) {
             ++warning_count;
             data.warning = fields[1];
+        } else if (fields[0] == "PACKAGE_RUNNING" && fields.size() >= 3) {
+            data.package_running = true;
         } else if (fields[0] == "APP" && fields.size() >= 13) {
             ++app_count;
             StoreApp app;

@@ -84,10 +84,6 @@ bool AppStoreLifecycle::should_quit()
     } else if (action == ShutdownAction::CancelPrepare) {
         if (dependencies_.cancel_prepare && dependencies_.cancel_prepare())
             exit_.job_cancel_sent() = true;
-    } else if (action == ShutdownAction::CancelSudo) {
-        const int rc = dependencies_.cancel_sudo ?
-            dependencies_.cancel_sudo(package_job_.sudo_request_id) : -1;
-        if (rc == 0 || rc == -ENOENT) exit_.job_cancel_sent() = true;
     }
     return false;
 }

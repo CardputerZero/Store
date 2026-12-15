@@ -7,8 +7,26 @@
 #include "sudo_package_runner.hpp"
 
 #include "lvgl/lvgl.h"
+#include "package_cancel_marker.hpp"
 
 #include <vector>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
+namespace {
+
+bool systemd_scope_available()
+{
+#if defined(__linux__)
+    return ::access("/usr/bin/systemd-run", X_OK) == 0 &&
+           ::access("/run/systemd/system", F_OK) == 0;
+#else
+    return false;
+#endif
+}
+
+} // namespace
 
 namespace appstore_ui {
 
@@ -24,6 +42,18 @@ void SudoPackageRunner::complete_callback(cp0_sudo_result_t result, int exit_cod
     if (user) static_cast<SudoPackageRunner *>(user)->complete(result, exit_code);
 }
 
+void SudoPackageRunner::request_cancel_marker()
+{
+    if (!job_.pending_path.empty() && !job_.transaction_id.empty())
+        appstore::write_package_cancel_marker(job_.pending_path, job_.transaction_id);
+}
+
+int SudoPackageRunner::cancel(uint64_t request_id)
+{
+    request_cancel_marker();
+    return cp0_sudo_cancel(request_id);
+}
+
 void SudoPackageRunner::complete(cp0_sudo_result_t result, int exit_code)
 {
     job_.sudo_request_id = 0;
@@ -36,6 +66,7 @@ void SudoPackageRunner::complete(cp0_sudo_result_t result, int exit_code)
         job_.start_tick = lv_tick_get();
         return;
     }
+    if (result != CP0_SUDO_RESULT_AUTH_FAILED) request_cancel_marker();
     if (result == CP0_SUDO_RESULT_AUTH_FAILED)
         job_.append_output("ERROR\tSudo authentication failed after 3 attempts\n");
     else if (result == CP0_SUDO_RESULT_CANCELLED)
@@ -50,7 +81,8 @@ void SudoPackageRunner::complete(cp0_sudo_result_t result, int exit_code)
 
 bool SudoPackageRunner::start(const std::string &backend_executable)
 {
-    const std::vector<std::string> storage = job_.sudo_arguments(backend_executable);
+    const std::vector<std::string> storage =
+        job_.sudo_arguments(backend_executable, systemd_scope_available());
     std::vector<const char *> argv;
     argv.reserve(storage.size() + 1);
     for (const std::string &arg : storage) argv.push_back(arg.c_str());

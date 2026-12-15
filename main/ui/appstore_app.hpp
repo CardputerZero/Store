@@ -98,6 +98,7 @@ private:
     AppStoreTimerService timers_;
     AppStoreLifecycle lifecycle_;
     AppStoreUiPage *active_page_ = nullptr;
+    uint32_t pending_refresh_tick_ = 0;
     // A key changed the screen and the display has not drawn it yet.
     bool key_frame_pending_ = false;
     std::future<void> sound_warmup_;

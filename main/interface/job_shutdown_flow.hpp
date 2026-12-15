@@ -11,12 +11,13 @@
 namespace appstore_ui {
 
 enum class ShutdownJobPhase { Idle, Prepare, Sudo, Finalize };
-enum class ShutdownAction { KeepRunning, Ready, CancelPendingPrepare, CancelPrepare, CancelSudo };
+enum class ShutdownAction { KeepRunning, Ready, CancelPendingPrepare, CancelPrepare };
 
 inline ShutdownAction shutdown_action(bool quit_requested, bool job_running,
                                       bool job_pending_start, bool cancel_sent,
                                       ShutdownJobPhase phase, bool has_sudo_request)
 {
+    (void)has_sudo_request;
     if (!quit_requested) return ShutdownAction::KeepRunning;
     if (!job_running && !job_pending_start) return ShutdownAction::Ready;
     if (cancel_sent) return ShutdownAction::KeepRunning;
@@ -24,9 +25,7 @@ inline ShutdownAction shutdown_action(bool quit_requested, bool job_running,
         return ShutdownAction::CancelPendingPrepare;
     if (phase == ShutdownJobPhase::Prepare)
         return ShutdownAction::CancelPrepare;
-    if (phase == ShutdownJobPhase::Sudo && has_sudo_request)
-        return ShutdownAction::CancelSudo;
-    return ShutdownAction::KeepRunning;
+    return ShutdownAction::Ready;
 }
 
 } // namespace appstore_ui

@@ -150,5 +150,16 @@ int main()
     assert((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
     assert(session.catalog.visible().size() == 3);
 
+    summary.warning = "Package installation still running";
+    summary.package_running = true;
+    controller.apply_summary(summary);
+    assert(session.package_running);
+    assert(session.status.value() == "Package installation still running");
+    summary.warning.clear();
+    summary.package_running = false;
+    controller.apply_summary(summary);
+    assert(!session.package_running);
+    assert(session.status.value().empty());
+
     std::cout << "catalog controller tests passed\n";
 }

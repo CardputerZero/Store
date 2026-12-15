@@ -227,6 +227,13 @@ void AppStoreApp::refresh()
 {
     const uint32_t start = lv_tick_get();
     const RefreshPollResult result = refresh_coordinator_.poll(start);
+    if (runtime_.session.package_running &&
+        !runtime_.package_jobs.state().running &&
+        !runtime_.exit.requested() &&
+        lv_tick_elaps(pending_refresh_tick_) >= 1000) {
+        pending_refresh_tick_ = start;
+        request_coordinator_.request_summary();
+    }
     const bool screenshots = poll_screenshots();
     const uint32_t elapsed = lv_tick_elaps(start);
     if (elapsed >= 20 || result.any() || screenshots ||
@@ -290,7 +297,7 @@ void AppStoreApp::navigate_back()
         case Screen::Progress:
             if (g_runtime.package_jobs.state().running || g_runtime.package_jobs.state().pending_start) {
                 if (g_runtime.package_jobs.state().phase == appstore_ui::PackageJobPhase::Sudo && g_runtime.package_jobs.state().sudo_request_id != 0) {
-                    int rc = cp0_sudo_cancel(g_runtime.package_jobs.state().sudo_request_id);
+                    int rc = sudo_runner_.cancel(g_runtime.package_jobs.state().sudo_request_id);
                     if (rc == 0) {
                         g_runtime.package_jobs.state().cancel_requested = true;
                         g_runtime.session.status.value() = "Cancelling package operation...";
@@ -469,7 +476,7 @@ AppStoreApp::AppStoreApp()
       package_operations_(
           runtime_.session, runtime_.package_jobs, runtime_.workers, runtime_.exit,
           {[this]() { return sudo_runner_.start(backend_executable_path()); },
-           [](uint64_t request_id) { return cp0_sudo_cancel(request_id); },
+           [this](uint64_t request_id) { return sudo_runner_.cancel(request_id); },
            [this]() { request_coordinator_.request_summary(); },
            [this]() { render_current_screen(); },
            []() { return g_runtime.exit.requested(); }}),
@@ -549,7 +556,7 @@ AppStoreApp::AppStoreApp()
            [this]() { return sync_actions_.running(); },
            [this]() { return sync_actions_.cancel(); },
            []() { return cancel_package_prepare(); },
-           [](uint64_t request_id) { return cp0_sudo_cancel(request_id); },
+           [this](uint64_t request_id) { return sudo_runner_.cancel(request_id); },
            [this](const std::string &output, int rc) {
                package_operations_.finish(output, rc);
            },

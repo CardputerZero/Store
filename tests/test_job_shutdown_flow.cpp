@@ -21,12 +21,12 @@ int main()
            ShutdownAction::CancelPendingPrepare);
     assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Prepare, false) ==
            ShutdownAction::CancelPrepare);
+    assert(shutdown_action(true, true, false, true, ShutdownJobPhase::Prepare, false) ==
+           ShutdownAction::KeepRunning);
     assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Sudo, true) ==
-           ShutdownAction::CancelSudo);
+           ShutdownAction::Ready);
     assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Sudo, false) ==
-           ShutdownAction::KeepRunning);
-    assert(shutdown_action(true, true, false, true, ShutdownJobPhase::Sudo, true) ==
-           ShutdownAction::KeepRunning);
+           ShutdownAction::Ready);
     assert(shutdown_action(true, true, true, false, ShutdownJobPhase::Finalize, false) ==
-           ShutdownAction::KeepRunning);
+           ShutdownAction::Ready);
 }
