@@ -221,9 +221,12 @@ void PackageOperationController::poll_backend(uint32_t now)
     parse_progress(output);
     std::string detail = job_.detail.empty() ? job_action_label(job_.action) : job_.detail;
     if (job_.progress >= 0) detail += " " + std::to_string(job_.progress) + "%";
-    if (job_.cancel_requested) session_.status.value() = "Cancelling package operation...";
-    else session_.status.value() = detail + " " + one_line(job_.title, 16) + " " +
-                                   std::to_string(elapsed) + "s";
+    if (job_.cancel_requested) {
+        if (job_.cancel_sent) session_.status.value() = "Cancelling package operation...";
+    } else {
+        session_.status.value() = detail + " " + one_line(job_.title, 16) + " " +
+                                  std::to_string(elapsed) + "s";
+    }
     if (!result.done) return;
     if (job_.phase == PackageJobPhase::Repair && rc == 0 &&
         output.find("PACKAGE_REPAIR_READY\t") != std::string::npos) {
@@ -238,13 +241,29 @@ void PackageOperationController::poll_backend(uint32_t now)
     if (job_.phase == PackageJobPhase::Prepare && rc == 0) {
         if (job_.parse_prepare_output(output)) {
             job_.clear_backend_result(false);
-            if (dependencies_.start_sudo && dependencies_.start_sudo() &&
-                job_.cancel_requested && job_.sudo_request_id != 0) {
-                exit_.job_cancel_sent() = false;
-                const int cancel_rc = dependencies_.cancel_sudo
-                    ? dependencies_.cancel_sudo(job_.sudo_request_id) : -1;
-                if (cancel_rc == 0 || cancel_rc == -ENOENT) exit_.job_cancel_sent() = true;
-                session_.status.value() = "Cancelling package operation...";
+            const bool exiting = dependencies_.exit_requested && dependencies_.exit_requested();
+            if (dependencies_.start_sudo && dependencies_.start_sudo()) {
+                if (job_.cancel_requested && job_.cancel_by_user &&
+                    job_.sudo_request_id != 0) {
+                    exit_.job_cancel_sent() = false;
+                    const int cancel_rc = dependencies_.cancel_sudo
+                        ? dependencies_.cancel_sudo(job_.sudo_request_id) : -1;
+                    if (cancel_rc == 0 || cancel_rc == -ENOENT) {
+                        exit_.job_cancel_sent() = true;
+                        job_.cancel_sent = true;
+                        session_.status.value() = "Cancelling package operation...";
+                    } else {
+                        job_.cancel_requested = false;
+                        job_.cancel_sent = false;
+                        job_.cancel_by_user = false;
+                        session_.status.value() = "Unable to cancel package operation";
+                    }
+                } else if (job_.cancel_requested && exiting) {
+                    job_.cancel_requested = false;
+                    job_.cancel_sent = false;
+                    job_.cancel_by_user = false;
+                    exit_.job_cancel_sent() = false;
+                }
             }
             return;
         }

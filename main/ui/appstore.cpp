@@ -227,10 +227,9 @@ void AppStoreApp::refresh()
 {
     const uint32_t start = lv_tick_get();
     const RefreshPollResult result = refresh_coordinator_.poll(start);
-    if (runtime_.session.package_running &&
-        !runtime_.package_jobs.state().running &&
-        !runtime_.exit.requested() &&
-        lv_tick_elaps(pending_refresh_tick_) >= 1000) {
+    if (runtime_.session.should_poll_pending(
+            runtime_.package_jobs.state().running, runtime_.exit.requested(),
+            start, pending_refresh_tick_)) {
         pending_refresh_tick_ = start;
         request_coordinator_.request_summary();
     }
@@ -300,12 +299,16 @@ void AppStoreApp::navigate_back()
                     int rc = runtime_.sudo_runner.cancel(g_runtime.package_jobs.state().sudo_request_id);
                     if (rc == 0) {
                         g_runtime.package_jobs.state().cancel_requested = true;
+                        g_runtime.package_jobs.state().cancel_sent = true;
+                        g_runtime.package_jobs.state().cancel_by_user = true;
                         g_runtime.session.status.value() = "Cancelling package operation...";
                     } else
                         g_runtime.session.status.value() = "Unable to cancel package operation";
                 } else if (g_runtime.package_jobs.state().phase == appstore_ui::PackageJobPhase::Prepare) {
                     if (cancel_package_prepare()) {
                         g_runtime.package_jobs.state().cancel_requested = true;
+                        g_runtime.package_jobs.state().cancel_sent = true;
+                        g_runtime.package_jobs.state().cancel_by_user = true;
                         g_runtime.session.status.value() = "Cancelling package preparation...";
                     } else {
                         g_runtime.session.status.value() = "Unable to cancel package preparation";

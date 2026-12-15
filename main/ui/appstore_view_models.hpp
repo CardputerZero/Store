@@ -96,6 +96,7 @@ struct PackageProgressViewModel {
     std::string app_id;
     std::string title;
     std::string detail;
+    std::string footer_hint;
     int progress = -1;
     uint32_t elapsed_seconds = 0;
 };

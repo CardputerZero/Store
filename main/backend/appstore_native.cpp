@@ -40,6 +40,7 @@
 #endif
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1903,6 +1904,7 @@ int repair_package_state(json &pending, const fs::path &pending_file,
             discard_quarantined_scripts(pending);
         else
             restore_quarantined_scripts(pending, pending_file);
+        write_json(pending_file, pending);
         throw;
     }
     pending["repair_force_remove_exit_code"] = remove_result;
@@ -2516,13 +2518,19 @@ int native_backend_main(int argc, char **argv)
 }
 
 #if !defined(_WIN32)
+static volatile sig_atomic_t g_package_helper_parent = 0;
+
 static void package_helper_sigterm(int, siginfo_t *info, void *)
 {
-    if (info && info->si_pid == 1) _exit(128 + SIGTERM);
+    if (!info) return;
+    if (info->si_pid == 1) _exit(128 + SIGTERM);
+    if (g_package_helper_parent > 1 && info->si_pid == g_package_helper_parent)
+        ::kill(info->si_pid, SIGKILL);
 }
 
 static void configure_package_helper_signals()
 {
+    g_package_helper_parent = getppid();
     std::signal(SIGHUP, SIG_IGN);
     std::signal(SIGPIPE, SIG_IGN);
     struct sigaction action {};

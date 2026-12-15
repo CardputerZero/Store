@@ -66,6 +66,16 @@ struct AppStoreSessionState {
     DetailMediaState detail_media;
     bool registry_loading = false;
     bool package_running = false;
+
+    bool should_poll_pending(bool job_running, bool exit_requested,
+                             uint32_t now, uint32_t last_poll) const
+    {
+        if (!package_running || job_running || exit_requested || sync.startup_active ||
+            screen == Screen::StartupSync)
+            return false;
+        return last_poll == 0 || static_cast<uint32_t>(now - last_poll) >= 1000;
+    }
+
     ErrorDialogState error;
     SyncPresentationState sync;
 };

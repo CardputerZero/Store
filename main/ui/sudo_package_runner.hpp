@@ -26,7 +26,7 @@ private:
     static void output_callback(const char *data, size_t size, void *user);
     static void complete_callback(cp0_sudo_result_t result, int exit_code, void *user);
     void complete(cp0_sudo_result_t result, int exit_code);
-    void request_cancel_marker();
+    bool request_cancel_marker();
 
     PackageJobState &job_;
 };

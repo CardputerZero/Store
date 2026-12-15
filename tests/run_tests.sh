@@ -308,8 +308,16 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -isystem "$(dirname "$0")/../../../SDK/components/utilities/include" \
     "$(dirname "$0")/test_native_backend.cpp" -o "$build_dir/test_native_backend"
 native_binary="$(dirname "$0")/../dist/M5CardputerZero-AppStore"
-if file "$native_binary" | grep -q 'ELF' && [ "$(uname -s)" != "Linux" ]; then
-    echo "native backend runtime tests skipped: Linux target binary on $(uname -s)"
+native_arch=""
+if [ -f "$native_binary" ]; then
+    case "$(file -b "$native_binary")" in
+        *aarch64*) native_arch=aarch64 ;;
+        *x86-64*) native_arch=x86_64 ;;
+    esac
+fi
+host_arch=$(uname -m)
+if [ "$(uname -s)" != "Linux" ] || { [ -n "$native_arch" ] && [ "$native_arch" != "$host_arch" ]; }; then
+    echo "native backend runtime tests skipped: ${native_arch:-native} binary on $host_arch $(uname -s)"
 else
     "$build_dir/test_native_backend" "$native_binary"
     "$(dirname "$0")/test_native_backend.sh"

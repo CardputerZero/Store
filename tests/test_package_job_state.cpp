@@ -11,6 +11,7 @@
 #include <cassert>
 #include <filesystem>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 int main()
@@ -54,6 +55,18 @@ int main()
     assert(!appstore::package_cancel_requested(pending, "tx-2"));
     appstore::clear_package_cancel_marker(pending);
     assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    const std::string marker = appstore::package_cancel_marker_path(pending);
+    assert(::mkfifo(marker.c_str(), 0600) == 0);
+    assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    assert(!appstore::write_package_cancel_marker(pending, "tx-1"));
+    ::unlink(marker.c_str());
+    const std::string target = marker_dir + "/target";
+    assert(appstore::write_package_cancel_marker(pending, "tx-1"));
+    std::filesystem::rename(marker, target);
+    assert(::symlink(target.c_str(), marker.c_str()) == 0);
+    assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    assert(!appstore::write_package_cancel_marker(pending, "tx-1"));
+    ::unlink(marker.c_str());
     assert(appstore::sudo_result_needs_cancel_marker(true, false, false));
     assert(!appstore::sudo_result_needs_cancel_marker(false, true, false));
     assert(!appstore::sudo_result_needs_cancel_marker(false, false, true));

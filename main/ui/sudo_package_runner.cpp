@@ -43,16 +43,16 @@ void SudoPackageRunner::complete_callback(cp0_sudo_result_t result, int exit_cod
     if (user) static_cast<SudoPackageRunner *>(user)->complete(result, exit_code);
 }
 
-void SudoPackageRunner::request_cancel_marker()
+bool SudoPackageRunner::request_cancel_marker()
 {
-    if (!job_.pending_path.empty() && !job_.transaction_id.empty())
-        appstore::write_package_cancel_marker(job_.pending_path, job_.transaction_id);
+    if (job_.pending_path.empty() || job_.transaction_id.empty()) return false;
+    return appstore::write_package_cancel_marker(job_.pending_path, job_.transaction_id);
 }
 
 int SudoPackageRunner::cancel(uint64_t request_id)
 {
     if (!job_.pending_path.empty() && !job_.transaction_id.empty() &&
-        !appstore::write_package_cancel_marker(job_.pending_path, job_.transaction_id))
+        !request_cancel_marker())
         return -EIO;
     return cp0_sudo_cancel(request_id);
 }
@@ -72,8 +72,9 @@ void SudoPackageRunner::complete(cp0_sudo_result_t result, int exit_code)
     if (appstore::sudo_result_needs_cancel_marker(
             result == CP0_SUDO_RESULT_TIMED_OUT,
             result == CP0_SUDO_RESULT_CANCELLED,
-            result == CP0_SUDO_RESULT_EXEC_FAILED))
-        request_cancel_marker();
+            result == CP0_SUDO_RESULT_EXEC_FAILED) &&
+        !request_cancel_marker())
+        job_.append_output("WARNING\tUnable to write package cancel marker\n");
     if (result == CP0_SUDO_RESULT_AUTH_FAILED)
         job_.append_output("ERROR\tSudo authentication failed after 3 attempts\n");
     else if (result == CP0_SUDO_RESULT_CANCELLED)

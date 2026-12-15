@@ -42,14 +42,15 @@ On Linux with systemd running, the privileged package helper is launched through
 cgroup. The helper ignores SIGHUP, SIGPIPE, and SIGTERM forwarded by sudo while
 the sudo parent exits, so closing the Store UI or a package postinst restarting
 `APPLaunch.service` does not kill `dpkg`/`apt`; only a system shutdown signal from
-PID 1 terminates it. The Store reconciles and finalizes the pending transaction
-when it runs again. Explicit cancellation from the progress screen and the sudo execution timeout
-write a sibling `package-cancel` marker containing the transaction id, which the
-helper polls to stop the package-manager process group; Store exit, cancellation
-of an earlier request, and service restart do not write it. Exiting the Store
-while an install is running leaves it active in the background; short Back/Esc on
-the progress screen is the explicit cancel. Hosts without `systemd-run` fall back
-to the direct helper command.
+PID 1 or the cancel marker terminates it. The Store reconciles and finalizes the
+pending transaction when it runs again. Explicit cancellation from the progress
+screen and a sudo timeout write a sibling `package-cancel` marker containing the
+transaction id, which the helper polls to stop the package-manager process group;
+Store exit, cancelled sudo completions, and service restart do not write it.
+Exiting the Store after the privileged helper has started leaves it active in the
+background; exiting during preparation cancels the download.
+Short Back/Esc on the progress screen is the explicit cancel. Hosts without
+`systemd-run` fall back to the direct helper command.
 
 Default registry:
 

@@ -138,6 +138,11 @@ int main()
     assert(progress.action == "Installing");
     assert(progress.detail == "Downloading 25%");
     assert(progress.elapsed_seconds == 2);
+    assert(progress.footer_hint == "Please wait");
+    package_job.phase = PackageJobPhase::Prepare;
+    assert(factory.progress(0).footer_hint == "Esc cancels");
+    package_job.phase = PackageJobPhase::Sudo;
+    assert(factory.progress(0).footer_hint == "Esc cancels \xC2\xB7 Continues if closed");
 
     auto error = factory.error();
     assert(error.title == "OPERATION FAILED");

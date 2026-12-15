@@ -44,11 +44,35 @@ def wait_child(pid, timeout):
     return None
 
 
-def spawn_helper(binary, args, env, use_pty):
+def spawn_helper(binary, args, env, use_pty, fake_sudo_pid_file=None):
     if use_pty:
         pid, master = pty.fork()
         if pid == 0:
-            os.execve(binary, [binary] + args, env)
+            if fake_sudo_pid_file is None:
+                os.execve(binary, [binary] + args, env)
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            helper_pid = os.fork()
+            if helper_pid == 0:
+                os.execve(binary, [binary] + args, env)
+            with open(fake_sudo_pid_file, "w", encoding="utf-8") as handle:
+                handle.write(f"{helper_pid}\n")
+
+            def forward(signum, frame):
+                try:
+                    os.kill(helper_pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+
+            signal.signal(signal.SIGTERM, forward)
+            while True:
+                try:
+                    waited, status = os.waitpid(helper_pid, 0)
+                    break
+                except InterruptedError:
+                    continue
+            if os.WIFEXITED(status):
+                os._exit(os.WEXITSTATUS(status))
+            os._exit(128 + os.WTERMSIG(status))
         return pid, master
     pid = os.fork()
     if pid == 0:
@@ -95,7 +119,9 @@ def main():
                 handle.write(content)
             os.chmod(path, 0o755)
 
-        write_script("dpkg-deb", """#!/bin/sh
+        write_script(
+            "dpkg-deb",
+            """#!/bin/sh
 set -eu
 case "$3" in
     Package) printf 'demo-package\\n' ;;
@@ -103,8 +129,11 @@ case "$3" in
     Pre-Depends|Depends) : ;;
     *) exit 1 ;;
 esac
-""")
-        write_script("dpkg-query", """#!/bin/sh
+""",
+        )
+        write_script(
+            "dpkg-query",
+            """#!/bin/sh
 set -eu
 if [ "$1" = -L ]; then
     printf '/usr/bin/demo-package\\n'
@@ -116,25 +145,31 @@ if [ -f "$FAKE_STATE" ]; then
 fi
 printf 'dpkg-query: no packages found matching demo-package\\n' >&2
 exit 1
-""")
-        write_script("dpkg", """#!/bin/sh
+""",
+        )
+        write_script(
+            "dpkg",
+            """#!/bin/sh
 set -eu
 printf '%s\\n' "$*" >> "$FAKE_LOG"
 touch "$FAKE_STARTED"
 sleep "$(cat "$FAKE_SLEEP")"
 printf 'installed\\n' > "$FAKE_STATE"
-""")
+""",
+        )
         env = dict(os.environ)
-        env.update({
-            "PATH": bindir + ":" + env.get("PATH", "/usr/bin:/bin"),
-            "M5APPSTORE_STATE_DIR": state_dir,
-            "M5APPSTORE_CACHE_DIR": cache_dir,
-            "M5APPSTORE_APP_ROOT": app_root,
-            "FAKE_STATE": fake_state,
-            "FAKE_STARTED": fake_started,
-            "FAKE_SLEEP": fake_sleep,
-            "FAKE_LOG": os.path.join(root, "dpkg.log"),
-        })
+        env.update(
+            {
+                "PATH": bindir + ":" + env.get("PATH", "/usr/bin:/bin"),
+                "M5APPSTORE_STATE_DIR": state_dir,
+                "M5APPSTORE_CACHE_DIR": cache_dir,
+                "M5APPSTORE_APP_ROOT": app_root,
+                "FAKE_STATE": fake_state,
+                "FAKE_STARTED": fake_started,
+                "FAKE_SLEEP": fake_sleep,
+                "FAKE_LOG": os.path.join(root, "dpkg.log"),
+            }
+        )
 
         def write_pending(transaction):
             with open(fake_sleep, "w", encoding="utf-8") as handle:
@@ -167,27 +202,61 @@ printf 'installed\\n' > "$FAKE_STATE"
             return payload
 
         helper_args = [
-            "--package-helper", "install", "--package-value", deb,
-            "--package-transaction", "",
-            "--package-pending-path", pending,
+            "--package-helper",
+            "install",
+            "--package-value",
+            deb,
+            "--package-transaction",
+            "",
+            "--package-pending-path",
+            pending,
         ]
 
         write_pending("tx-pty")
         helper_args[5] = "tx-pty"
-        pid, master = spawn_helper(binary, helper_args, env, use_pty=True)
+        helper_pid_file = os.path.join(root, "helper.pid")
+        pid, master = spawn_helper(binary, helper_args, env, use_pty=True, fake_sudo_pid_file=helper_pid_file)
         if not wait_file(fake_started, 4):
             print("helper did not start fake dpkg under pty", file=sys.stderr)
             return 1
+        helper_pid = int(open(helper_pid_file, encoding="utf-8").read().strip())
         os.close(master)
-        os.kill(pid, signal.SIGTERM)
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
         rc = wait_child(pid, 5)
-        if rc != 0:
-            print(f"helper did not survive pty hangup and forwarded SIGTERM: rc={rc}", file=sys.stderr)
+        if rc != -signal.SIGKILL:
+            print(f"helper did not terminate its sudo parent quickly: rc={rc}", file=sys.stderr)
             return 1
-        with open(pending, encoding="utf-8") as handle:
-            completed = json.load(handle)
+        deadline = time.time() + 5
+        completed = {}
+        while time.time() < deadline:
+            try:
+                with open(pending, encoding="utf-8") as handle:
+                    completed = json.load(handle)
+                if completed.get("helper_completed"):
+                    break
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.05)
         if not completed.get("helper_completed"):
             print("helper exited without recording completion after pty hangup", file=sys.stderr)
+            return 1
+        deadline = time.time() + 2
+        alive = True
+        while time.time() < deadline:
+            try:
+                os.kill(helper_pid, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            except PermissionError:
+                alive = False
+                break
+            time.sleep(0.05)
+        if alive:
+            print("helper was still running after completing", file=sys.stderr)
             return 1
         if not os.path.exists(fake_state):
             print("fake dpkg did not finish after pty hangup", file=sys.stderr)

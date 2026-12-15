@@ -53,6 +53,8 @@ void PackageJobState::reset()
     progress = -1;
     start_tick = 0;
     cancel_requested = false;
+    cancel_sent = false;
+    cancel_by_user = false;
     clear_backend_result(true);
 }
 

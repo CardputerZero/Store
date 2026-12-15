@@ -61,6 +61,8 @@ public:
     int progress = -1;
     uint32_t start_tick = 0;
     bool cancel_requested = false;
+    bool cancel_sent = false;
+    bool cancel_by_user = false;
 
 private:
     mutable std::mutex result_mutex_;
