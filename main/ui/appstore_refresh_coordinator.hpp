@@ -17,6 +17,7 @@ struct RefreshPollResult {
     bool registry_operation = false;
     bool plan = false;
     bool summary = false;
+    bool package_status = false;
     bool status_timeout = false;
     bool top_status = false;
     bool screenshot_overlay = false;
@@ -24,7 +25,7 @@ struct RefreshPollResult {
     bool any() const
     {
         return region_debounce || registry_refresh || registry_operation || plan ||
-               summary || status_timeout || top_status || screenshot_overlay;
+               summary || package_status || status_timeout || top_status || screenshot_overlay;
     }
 };
 
@@ -38,6 +39,7 @@ public:
         std::function<bool()> poll_registry_operation;
         std::function<bool()> poll_plan;
         std::function<bool()> poll_summary;
+        std::function<bool()> poll_package_status;
         std::function<bool(uint32_t)> status_expired;
         std::function<bool(uint32_t)> top_status_due;
         std::function<bool(uint32_t)> hide_screenshot_overlay;

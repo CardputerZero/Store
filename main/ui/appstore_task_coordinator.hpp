@@ -44,11 +44,12 @@ struct RegistryOpResult {
 
 struct RegistryRefreshRequest { std::string fallback; };
 struct SyncRequest { bool refresh_registries_after = false; };
-enum class SummaryPurpose { Regular, StartupCatalog, PackageStatus };
+enum class SummaryPurpose { Regular, StartupCatalog };
 struct SummaryRequest {
     appstore::SortRule rule = appstore::SortRule::Default;
     SummaryPurpose purpose = SummaryPurpose::Regular;
 };
+struct PackageStatusRequest {};
 
 struct PlanRequest {
     std::string action;
@@ -78,6 +79,10 @@ public:
 
     appstore::AsyncJobSlot<SyncRequest, std::string> &sync() { return sync_; }
     appstore::AsyncJobSlot<SummaryRequest, appstore::SummaryData> &summary() { return summary_; }
+    appstore::AsyncJobSlot<PackageStatusRequest, appstore::SummaryData> &package_status()
+    {
+        return package_status_;
+    }
     appstore::AsyncJobSlot<RegistryRefreshRequest, appstore::RegistryData> &registry_refresh()
     {
         return registry_refresh_;
@@ -97,11 +102,13 @@ public:
         registry_refresh_.cancel();
         sync_.cancel();
         summary_.cancel();
+        package_status_.cancel();
     }
 
 private:
     appstore::AsyncJobSlot<SyncRequest, std::string> sync_;
     appstore::AsyncJobSlot<SummaryRequest, appstore::SummaryData> summary_;
+    appstore::AsyncJobSlot<PackageStatusRequest, appstore::SummaryData> package_status_;
     appstore::AsyncJobSlot<RegistryRefreshRequest, appstore::RegistryData> registry_refresh_;
     appstore::AsyncJobSlot<RegistryOpRequest, RegistryOpResult> registry_operation_;
     appstore::AsyncJobSlot<PlanRequest, PlanResult> plan_;

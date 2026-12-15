@@ -1153,17 +1153,21 @@ json find_app(const std::string &wanted)
     return nullptr;
 }
 
-bool try_lock_transaction(int &fd, bool *busy = nullptr);
+bool try_lock_transaction(int &fd, bool *busy = nullptr, bool *check_failed = nullptr);
 void unlock_transaction(int fd);
 
-std::string package_status_output()
+std::string package_status_output(int &rc)
 {
     std::ostringstream out;
     int lock_fd = -1;
     bool busy = false;
-    const bool locked = try_lock_transaction(lock_fd, &busy);
+    bool check_failed = false;
+    const bool locked = try_lock_transaction(lock_fd, &busy, &check_failed);
     if (locked) unlock_transaction(lock_fd);
-    if (!locked && busy) {
+    if (check_failed) {
+        emit(out, "ERROR", "package status check failed");
+        rc = 1;
+    } else if (!locked && busy) {
         const json pending = read_json(pending_path());
         emit(out, "PACKAGE_RUNNING", pending.value("action", ""), pending.value("package", ""));
     } else {
@@ -1415,18 +1419,23 @@ void lock_transaction(int &fd)
 
 // Best-effort variant for reconciliation: never block the UI behind a helper
 // that is still installing packages in the background.
-bool try_lock_transaction(int &fd, bool *busy)
+bool try_lock_transaction(int &fd, bool *busy, bool *check_failed)
 {
     if (busy) *busy = false;
+    if (check_failed) *check_failed = false;
     ensure_dirs();
     const fs::path lock = state_dir() / "package-transaction.lock";
     fd = ::open(lock.c_str(), O_CREAT | O_RDWR, 0644);
-    if (fd < 0) return false;
+    if (fd < 0) {
+        if (check_failed) *check_failed = true;
+        return false;
+    }
     if (flock(fd, LOCK_EX | LOCK_NB) == 0) return true;
     const int error = errno;
     close(fd);
     fd = -1;
     if (busy && (error == EWOULDBLOCK || error == EAGAIN)) *busy = true;
+    else if (check_failed) *check_failed = true;
     return false;
 }
 
@@ -2429,7 +2438,7 @@ std::string dispatch(const std::vector<std::string> &args, int &rc)
         if (command == "--summary-sync-if-empty" && load_records(false).empty()) sync_all();
         return summary_output();
     }
-    if (command == "--package-status") return package_status_output();
+    if (command == "--package-status") return package_status_output(rc);
     if (command == "--registries") return registries_output();
     if (command == "--regions") return regions_output();
     if (command == "--sync-status") {

@@ -509,22 +509,9 @@ SummaryData load_package_status()
                      rc, output.size(), preview_output(output).c_str());
         return data;
     }
-    std::istringstream stream(output);
-    std::string line;
-    while (std::getline(stream, line)) {
-        auto fields = split_tab(line);
-        if (fields.empty()) continue;
-        if (fields[0] == "PACKAGE_RUNNING") {
-            data.package_running = true;
-            data.package_status_valid = true;
-            break;
-        }
-        if (fields[0] == "PACKAGE_IDLE") {
-            data.package_running = false;
-            data.package_status_valid = true;
-            break;
-        }
-    }
+    const ParsedPackageStatus status = parse_package_status(output);
+    data.package_running = status.running;
+    data.package_status_valid = status.valid;
     return data;
 }
 

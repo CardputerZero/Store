@@ -32,6 +32,7 @@ public:
 
     void request_summary(SummaryPurpose purpose = SummaryPurpose::Regular);
     void request_package_status();
+    bool poll_package_status();
     bool poll_summary();
     void start_plan(const std::string &action, const std::string &app_id);
     bool poll_plan();

@@ -66,10 +66,9 @@ int main()
                return status;
            }) == appstore_ui::TaskStartResult::Started);
     wait_for_worker(3);
-    appstore_ui::SummaryRequest status_request;
+    appstore_ui::PackageStatusRequest status_request;
     appstore::SummaryData status;
-    assert(tasks.summary().take_result(status_request, status));
-    assert(status_request.purpose == appstore_ui::SummaryPurpose::PackageStatus);
+    assert(service.take_package_status(status_request, status));
     assert(status.package_status_only && status.package_status_valid && status.package_running);
 
     assert(service.start_plan("install", "app-id", appstore_ui::Screen::Detail) ==

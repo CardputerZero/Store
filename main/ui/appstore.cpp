@@ -494,6 +494,7 @@ AppStoreApp::AppStoreApp()
            [this]() { return poll_registry_operation(); },
            [this]() { return request_coordinator_.poll_plan(); },
            [this]() { return request_coordinator_.poll_summary(); },
+           [this]() { return request_coordinator_.poll_package_status(); },
            [](uint32_t now) {
                return !g_runtime.session.status.value().empty() &&
                       !g_runtime.session.status.visible(now, kStatusScrollVisibleMs);

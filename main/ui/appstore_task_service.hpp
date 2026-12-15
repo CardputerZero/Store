@@ -48,6 +48,10 @@ public:
     {
         return tasks_.summary().take_result(request, result, deferred);
     }
+    bool take_package_status(PackageStatusRequest &request, appstore::SummaryData &result)
+    {
+        return tasks_.package_status().take_result(request, result);
+    }
     bool take_registry_refresh(RegistryRefreshRequest &request, appstore::RegistryData &result,
                                std::optional<RegistryRefreshRequest> *deferred = nullptr)
     {
@@ -71,6 +75,7 @@ public:
     }
 
     bool summary_running() { return tasks_.summary().running(); }
+    bool package_status_running() { return tasks_.package_status().running(); }
     bool registry_refresh_running() { return tasks_.registry_refresh().running(); }
     bool registry_operation_running() { return tasks_.registry_operation().running(); }
     bool sync_running() { return tasks_.sync().running(); }

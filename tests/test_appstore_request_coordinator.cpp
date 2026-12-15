@@ -121,29 +121,30 @@ int main()
     assert(session.catalog.apps().size() == 1);
     assert(session.catalog.apps()[0].id == "demo");
 
-    session.package_running = true;
-    session.status.value() = "Package installation still running";
     package_running = true;
     requests.request_package_status();
     wait_for(3);
-    assert(requests.poll_summary());
+    assert(requests.poll_package_status());
     assert(session.package_running);
     assert(session.status.value() == "Package installation still running");
     assert(session.catalog.apps().size() == 1 && session.catalog.apps()[0].id == "demo");
-    package_running = false;
     requests.request_package_status();
     wait_for(4);
-    assert(requests.poll_summary());
+    assert(!requests.poll_package_status());
+    package_running = false;
+    requests.request_package_status();
+    wait_for(5);
+    assert(requests.poll_package_status());
     assert(!session.package_running);
     assert(session.status.value().empty());
-    wait_for(5);
+    wait_for(6);
     assert(requests.poll_summary());
     assert(session.catalog.apps().size() == 1 && session.catalog.apps()[0].id == "demo");
 
     session.screen = Screen::Detail;
     requests.start_plan("install", "demo");
     assert(session.status.value() == "Checking install plan...");
-    wait_for(6);
+    wait_for(7);
     assert(requests.poll_plan());
     assert(session.screen == Screen::Confirm);
     assert(session.confirmation.action() == "install");
