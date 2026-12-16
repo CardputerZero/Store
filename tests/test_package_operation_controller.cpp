@@ -126,7 +126,9 @@ int main()
     assert(session.status.value() == "Installed. Exit Store to test.");
 
     service.state().begin("uninstall", "demo", "Demo", 300);
+    exit.job_cancel_sent() = true;
     controller.finish("PACKAGE_RESULT\tUNINSTALLED\tdemo\tDemo\t\n", 0);
+    assert(!exit.job_cancel_sent());
     assert(!session.catalog.apps()[0].installed);
     assert(session.status.value() == "Deleted");
     assert(session.screen == Screen::Home);
@@ -186,6 +188,49 @@ int main()
     assert(session.screen == Screen::ErrorDialog);
     assert(session.error.title == "INSTALL TIMED OUT");
     assert(!session.error.repairable);
+
+    {
+        AppStoreSessionState exiting_session;
+        PackageJobService exiting_service(
+            [](const std::vector<std::string> &args, int *rc) {
+                assert(args == std::vector<std::string>({"--prepare-package", "install", "demo"}));
+                *rc = 0;
+                return std::string("PACKAGE_JOB\tinstall\t/tmp/pkg\t0\t\ttx-exit\t/tmp/pending\n");
+            });
+        ExitController exiting_exit;
+        std::mutex exiting_mutex;
+        std::condition_variable exiting_done;
+        int exiting_workers = 0;
+        appstore::DetachedWorkerLauncher exiting_workers_launcher({}, [&]() {
+            std::lock_guard<std::mutex> lock(exiting_mutex);
+            ++exiting_workers;
+            exiting_done.notify_all();
+        });
+        int exiting_starts = 0;
+        int exiting_cancels = 0;
+        PackageOperationController exiting_controller(
+            exiting_session, exiting_service, exiting_workers_launcher, exiting_exit,
+            {[&]() {
+                 ++exiting_starts;
+                 exiting_service.state().phase = PackageJobPhase::Sudo;
+                 exiting_service.state().sudo_request_id = 11;
+                 return true;
+             },
+             [&](uint64_t) { ++exiting_cancels; return 0; },
+             {}, {}, []() { return true; }});
+        exiting_service.state().begin("install", "demo", "Demo", 100);
+        exiting_service.state().cancel_requested = true;
+        exiting_controller.poll(180, 80);
+        {
+            std::unique_lock<std::mutex> lock(exiting_mutex);
+            exiting_done.wait(lock, [&]() { return exiting_workers == 1; });
+        }
+        exiting_controller.poll(200, 80);
+        assert(exiting_starts == 1 && exiting_cancels == 0);
+        assert(exiting_service.state().phase == PackageJobPhase::Sudo);
+        assert(!exiting_service.state().cancel_requested);
+        assert(!exiting_service.state().cancel_by_user);
+    }
 
     std::cout << "package operation controller tests passed\n";
 }

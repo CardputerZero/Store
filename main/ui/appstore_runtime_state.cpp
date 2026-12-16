@@ -30,6 +30,7 @@ AppStoreRuntimeState::AppStoreRuntimeState()
     : package_jobs([](const std::vector<std::string> &args, int *rc) {
           return appstore::backend_capture(args, rc);
       }),
+      sudo_runner(package_jobs.state()),
       shared_registry(
           [](const std::string &key, const std::string &fallback) {
               std::string value = fallback;

@@ -37,6 +37,23 @@ request can be retried after the running helper exits. The helper execution
 timeout in the UI stays above the backend package timeout so a slow download is
 never killed by the UI's sudo layer.
 
+On Linux with systemd running, the privileged package helper is launched through
+`systemd-run --scope` in a transient system scope, outside the APPLaunch service
+cgroup. The helper ignores SIGHUP, SIGPIPE, and SIGTERM forwarded by sudo while
+the sudo parent exits, so closing the Store UI or a package postinst restarting
+`APPLaunch.service` does not kill `dpkg`/`apt`; only a system shutdown/scope stop
+signal from PID 1 or the cancel marker terminates it. The Store reconciles and
+finalizes the pending transaction when it runs again. Explicit cancellation from
+the progress screen once the privileged helper has started and a sudo timeout
+write a sibling `package-cancel` marker containing the transaction id, which the
+helper polls to stop the package-manager process group; Store exit, cancelled
+sudo completions, and service restart do not write it. Exiting the Store after
+the privileged helper has started leaves it active in the background; exiting
+during preparation cancels the download. Short Back/Esc on the progress screen
+cancels the active step (download preparation or the privileged helper). Hosts
+without `systemd-run` fall back to the direct helper command; the scope path uses
+`--expand-environment=no`, which requires systemd 254 or newer.
+
 Default registry:
 
 ```text
@@ -75,6 +92,7 @@ including HTTPS CONNECT tunneling.
 
 ```bash
 ./M5CardputerZero-AppStore --summary
+./M5CardputerZero-AppStore --package-status
 ./M5CardputerZero-AppStore --registries
 ./M5CardputerZero-AppStore --regions
 ./M5CardputerZero-AppStore --set-region CN
@@ -100,10 +118,14 @@ available and use the same verification and record-update behavior.
 Pending transactions are stored in the AppStore state directory using atomic
 file replacement. AppStore reconciles them against the dpkg database on backend
 startup and during summary refresh, so an interrupted finalize stage can be
-completed after a restart. An interrupted transaction that provably left the
-installed package state unchanged is cleared so it cannot block later
-operations. A transaction remains pending when its outcome cannot be determined;
-its diagnostic is reported again on the next reconciliation.
+completed after a restart. While a pending transaction still holds the lock,
+`--summary` reports `WARN Package installation still running` plus
+`PACKAGE_RUNNING <action> <package>`. While that flag is set the UI polls the
+lightweight `--package-status` command (which only checks the pending file and
+transaction lock) and refreshes the full summary once the helper exits. An interrupted transaction that
+provably left the installed package state unchanged is cleared so it cannot
+block later operations. A transaction remains pending when its outcome cannot be
+determined; its diagnostic is reported again on the next reconciliation.
 
 Package commands produce tab-separated, machine-readable status records.
 `PACKAGE_JOB` describes the privileged step, `PACKAGE_RESULT` is the verified

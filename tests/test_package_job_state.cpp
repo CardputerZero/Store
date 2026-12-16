@@ -5,9 +5,14 @@
  */
 
 #include "../main/ui/package_job_state.hpp"
+#include "../main/interface/package_cancel_marker.hpp"
 
-#include <cassert>
 #include <algorithm>
+#include <cassert>
+#include <filesystem>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 
 int main()
 {
@@ -29,6 +34,44 @@ int main()
     assert(arguments[0] == "appstore" && arguments[1] == "--package-helper");
     assert(arguments[2] == "install" && arguments[4] == "pkg.deb");
     assert(arguments.back() == "/bin/app");
+    const auto detached = state.sudo_arguments("appstore", true);
+    assert(detached.size() == arguments.size() + 6);
+    assert(detached[0] == "/usr/bin/systemd-run");
+    assert(detached[1] == "--scope" && detached[2] == "--quiet" &&
+           detached[3] == "--collect" && detached[4] == "--expand-environment=no" &&
+           detached[5] == "--");
+    assert(detached[6] == "appstore" && detached[7] == "--package-helper");
+    assert(detached[8] == "install" && detached[10] == "pkg.deb");
+    assert(detached.back() == "/bin/app");
+
+    const std::string marker_dir =
+        (std::filesystem::temp_directory_path() / ("appstore-cancel-test-" + std::to_string(::getpid()))).string();
+    std::filesystem::create_directories(marker_dir);
+    const std::string pending = marker_dir + "/pending-package.json";
+    assert(appstore::package_cancel_marker_path(pending) == marker_dir + "/package-cancel");
+    assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    assert(appstore::write_package_cancel_marker(pending, "tx-1"));
+    assert(appstore::package_cancel_requested(pending, "tx-1"));
+    assert(!appstore::package_cancel_requested(pending, "tx-2"));
+    appstore::clear_package_cancel_marker(pending);
+    assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    const std::string marker = appstore::package_cancel_marker_path(pending);
+    assert(::mkfifo(marker.c_str(), 0600) == 0);
+    assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    assert(!appstore::write_package_cancel_marker(pending, "tx-1"));
+    ::unlink(marker.c_str());
+    const std::string target = marker_dir + "/target";
+    assert(appstore::write_package_cancel_marker(pending, "tx-1"));
+    std::filesystem::rename(marker, target);
+    assert(::symlink(target.c_str(), marker.c_str()) == 0);
+    assert(!appstore::package_cancel_requested(pending, "tx-1"));
+    assert(!appstore::write_package_cancel_marker(pending, "tx-1"));
+    ::unlink(marker.c_str());
+    assert(appstore::sudo_result_needs_cancel_marker(true, false, false));
+    assert(!appstore::sudo_result_needs_cancel_marker(false, true, false));
+    assert(!appstore::sudo_result_needs_cancel_marker(false, false, true));
+    assert(!appstore::sudo_result_needs_cancel_marker(false, false, false));
+    std::filesystem::remove_all(marker_dir);
 
     state.clear_backend_result(false);
     result = state.result_snapshot();

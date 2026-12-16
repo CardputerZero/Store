@@ -24,11 +24,19 @@ struct PrivilegedPackageRequest {
 
 // The CLI protocol is private to the backend adapter. UI code submits a typed request.
 inline std::vector<std::string> privileged_package_argv(
-    const std::string &backend_executable, const PrivilegedPackageRequest &request)
+    const std::string &backend_executable, const PrivilegedPackageRequest &request,
+    bool detach_helper = false)
 {
-    std::vector<std::string> arguments = {
-        backend_executable, "--package-helper", request.action,
-        "--package-value", request.value};
+    std::vector<std::string> arguments;
+    if (detach_helper) {
+        arguments = {"/usr/bin/systemd-run", "--scope", "--quiet", "--collect",
+                     "--expand-environment=no", "--"};
+    }
+    arguments.push_back(backend_executable);
+    arguments.push_back("--package-helper");
+    arguments.push_back(request.action);
+    arguments.push_back("--package-value");
+    arguments.push_back(request.value);
     if (request.reinstall) arguments.push_back("--package-reinstall");
     if (request.force_overwrite) arguments.push_back("--package-force-overwrite");
     if (!request.desktop.empty()) {

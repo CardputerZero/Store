@@ -498,6 +498,23 @@ bool clear_cached_catalog()
     return rc == 0;
 }
 
+SummaryData load_package_status()
+{
+    SummaryData data;
+    data.package_status_only = true;
+    int rc = -1;
+    const std::string output = backend_capture({"--package-status"}, &rc);
+    if (rc != 0) {
+        std::fprintf(stderr, "[Store UI] package status failed rc=%d bytes=%zu preview=%s\n",
+                     rc, output.size(), preview_output(output).c_str());
+        return data;
+    }
+    const ParsedPackageStatus status = parse_package_status(output);
+    data.package_running = status.running;
+    data.package_status_valid = status.valid;
+    return data;
+}
+
 SummaryData load_summary(SortRule rule)
 {
     SummaryData data;
@@ -538,6 +555,8 @@ SummaryData load_summary(SortRule rule)
         } else if (fields[0] == "WARN" && fields.size() >= 2) {
             ++warning_count;
             data.warning = fields[1];
+        } else if (fields[0] == "PACKAGE_RUNNING" && fields.size() >= 3) {
+            data.package_running = true;
         } else if (fields[0] == "APP" && fields.size() >= 13) {
             ++app_count;
             StoreApp app;

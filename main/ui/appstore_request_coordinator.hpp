@@ -21,6 +21,7 @@ class AppStoreRequestCoordinator
 public:
     struct Dependencies {
         AppStoreTaskService::SummaryLoader load_summary;
+        AppStoreTaskService::PackageStatusLoader load_package_status;
         std::function<bool()> exit_requested;
         std::function<void(const std::string &)> log;
     };
@@ -30,6 +31,8 @@ public:
                                Dependencies dependencies);
 
     void request_summary(SummaryPurpose purpose = SummaryPurpose::Regular);
+    void request_package_status();
+    bool poll_package_status();
     bool poll_summary();
     void start_plan(const std::string &action, const std::string &app_id);
     bool poll_plan();
@@ -43,6 +46,7 @@ private:
     CatalogController &catalog_;
     DetailActionController &detail_;
     Dependencies dependencies_;
+    int package_status_failures_ = 0;
 };
 
 } // namespace appstore_ui

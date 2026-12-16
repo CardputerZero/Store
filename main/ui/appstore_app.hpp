@@ -87,7 +87,6 @@ private:
     SyncController sync_actions_;
     AppStoreInputController input_controller_;
     AppStoreLvglEventAdapter event_adapter_;
-    SudoPackageRunner sudo_runner_;
     PackageOperationController package_operations_;
     AppStoreRefreshCoordinator refresh_coordinator_;
     AppStoreViewModelFactory view_models_;
@@ -98,6 +97,7 @@ private:
     AppStoreTimerService timers_;
     AppStoreLifecycle lifecycle_;
     AppStoreUiPage *active_page_ = nullptr;
+    uint32_t pending_refresh_tick_ = 0;
     // A key changed the screen and the display has not drawn it yet.
     bool key_frame_pending_ = false;
     std::future<void> sound_warmup_;

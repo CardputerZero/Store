@@ -148,9 +148,11 @@ void CatalogController::apply_summary(const SummaryData &summary)
     }
     session_.catalog.rebuild_visible();
     select_visible_app_by_id(previous_id);
+    if (summary.saw_meta) session_.package_running = summary.package_running;
     if (!summary.warning.empty()) {
         session_.status.value() = one_line(summary.warning, 54);
-    } else if (session_.status.value().rfind("Registry offline", 0) == 0 ||
+    } else if (session_.status.value().rfind("Package installation still running", 0) == 0 ||
+               session_.status.value().rfind("Registry offline", 0) == 0 ||
                session_.status.value().rfind("Unable to load", 0) == 0) {
         session_.status.value().clear();
     }

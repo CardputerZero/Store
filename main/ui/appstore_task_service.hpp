@@ -22,6 +22,7 @@ class AppStoreTaskService
 {
 public:
     using SummaryLoader = std::function<appstore::SummaryData(appstore::SortRule)>;
+    using PackageStatusLoader = std::function<appstore::SummaryData()>;
     using RegistryLoader = std::function<appstore::RegistryData(const std::string &)>;
     using BackendCapture =
         std::function<std::string(const std::vector<std::string> &, int *)>;
@@ -35,6 +36,7 @@ public:
 
     TaskStartResult request_summary(appstore::SortRule rule, SummaryLoader loader,
                                     SummaryPurpose purpose = SummaryPurpose::Regular);
+    TaskStartResult request_package_status(PackageStatusLoader loader);
     TaskStartResult request_registry_refresh(std::string fallback, RegistryLoader loader);
     TaskStartResult start_registry_operation(RegistryOpRequest request);
     TaskStartResult start_sync(bool refresh_registries_after);
@@ -45,6 +47,10 @@ public:
                       std::optional<SummaryRequest> *deferred = nullptr)
     {
         return tasks_.summary().take_result(request, result, deferred);
+    }
+    bool take_package_status(PackageStatusRequest &request, appstore::SummaryData &result)
+    {
+        return tasks_.package_status().take_result(request, result);
     }
     bool take_registry_refresh(RegistryRefreshRequest &request, appstore::RegistryData &result,
                                std::optional<RegistryRefreshRequest> *deferred = nullptr)
@@ -69,6 +75,7 @@ public:
     }
 
     bool summary_running() { return tasks_.summary().running(); }
+    bool package_status_running() { return tasks_.package_status().running(); }
     bool registry_refresh_running() { return tasks_.registry_refresh().running(); }
     bool registry_operation_running() { return tasks_.registry_operation().running(); }
     bool sync_running() { return tasks_.sync().running(); }

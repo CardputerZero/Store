@@ -227,6 +227,12 @@ void AppStoreApp::refresh()
 {
     const uint32_t start = lv_tick_get();
     const RefreshPollResult result = refresh_coordinator_.poll(start);
+    if (runtime_.session.should_poll_pending(
+            runtime_.package_jobs.state().running, runtime_.exit.requested(),
+            start, pending_refresh_tick_)) {
+        pending_refresh_tick_ = start;
+        request_coordinator_.request_package_status();
+    }
     const bool screenshots = poll_screenshots();
     const uint32_t elapsed = lv_tick_elaps(start);
     if (elapsed >= 20 || result.any() || screenshots ||
@@ -290,15 +296,19 @@ void AppStoreApp::navigate_back()
         case Screen::Progress:
             if (g_runtime.package_jobs.state().running || g_runtime.package_jobs.state().pending_start) {
                 if (g_runtime.package_jobs.state().phase == appstore_ui::PackageJobPhase::Sudo && g_runtime.package_jobs.state().sudo_request_id != 0) {
-                    int rc = cp0_sudo_cancel(g_runtime.package_jobs.state().sudo_request_id);
+                    int rc = runtime_.sudo_runner.cancel(g_runtime.package_jobs.state().sudo_request_id);
                     if (rc == 0) {
                         g_runtime.package_jobs.state().cancel_requested = true;
+                        g_runtime.package_jobs.state().cancel_sent = true;
+                        g_runtime.package_jobs.state().cancel_by_user = true;
                         g_runtime.session.status.value() = "Cancelling package operation...";
                     } else
                         g_runtime.session.status.value() = "Unable to cancel package operation";
                 } else if (g_runtime.package_jobs.state().phase == appstore_ui::PackageJobPhase::Prepare) {
                     if (cancel_package_prepare()) {
                         g_runtime.package_jobs.state().cancel_requested = true;
+                        g_runtime.package_jobs.state().cancel_sent = true;
+                        g_runtime.package_jobs.state().cancel_by_user = true;
                         g_runtime.session.status.value() = "Cancelling package preparation...";
                     } else {
                         g_runtime.session.status.value() = "Unable to cancel package preparation";
@@ -433,6 +443,7 @@ AppStoreApp::AppStoreApp()
       request_coordinator_(
           runtime_.session, runtime_.task_service, catalog_actions_, detail_actions_,
           {[](SortRule rule) { return load_summary(rule); },
+           []() { return load_package_status(); },
            []() { return g_runtime.exit.requested(); },
            [](const std::string &message) {
                std::fprintf(stderr, "[Store UI] %s\n", message.c_str());
@@ -465,11 +476,10 @@ AppStoreApp::AppStoreApp()
           [this](const cp0_battery_info_t &info) {
               status_controller_.apply_battery(info, lv_tick_get());
           }),
-      sudo_runner_(runtime_.package_jobs.state()),
       package_operations_(
           runtime_.session, runtime_.package_jobs, runtime_.workers, runtime_.exit,
-          {[this]() { return sudo_runner_.start(backend_executable_path()); },
-           [](uint64_t request_id) { return cp0_sudo_cancel(request_id); },
+          {[this]() { return runtime_.sudo_runner.start(backend_executable_path()); },
+           [this](uint64_t request_id) { return runtime_.sudo_runner.cancel(request_id); },
            [this]() { request_coordinator_.request_summary(); },
            [this]() { render_current_screen(); },
            []() { return g_runtime.exit.requested(); }}),
@@ -484,6 +494,7 @@ AppStoreApp::AppStoreApp()
            [this]() { return poll_registry_operation(); },
            [this]() { return request_coordinator_.poll_plan(); },
            [this]() { return request_coordinator_.poll_summary(); },
+           [this]() { return request_coordinator_.poll_package_status(); },
            [](uint32_t now) {
                return !g_runtime.session.status.value().empty() &&
                       !g_runtime.session.status.visible(now, kStatusScrollVisibleMs);
@@ -549,7 +560,6 @@ AppStoreApp::AppStoreApp()
            [this]() { return sync_actions_.running(); },
            [this]() { return sync_actions_.cancel(); },
            []() { return cancel_package_prepare(); },
-           [](uint64_t request_id) { return cp0_sudo_cancel(request_id); },
            [this](const std::string &output, int rc) {
                package_operations_.finish(output, rc);
            },

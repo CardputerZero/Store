@@ -38,6 +38,7 @@ namespace package_stream {
 
 constexpr int kHeartbeatIntervalSeconds = 5;
 constexpr size_t kMaxPendingLineBytes = 8192;
+constexpr int kCancelledExitCode = -2;
 
 struct ProgressUpdate {
     bool recognized = false;
@@ -52,6 +53,15 @@ inline void apply_child_locale()
     setenv("LC_ALL", "C", 1);
     setenv("LANG", "C", 1);
     unsetenv("LANGUAGE");
+}
+
+inline void reset_child_signals()
+{
+#if !defined(_WIN32)
+    ::signal(SIGHUP, SIG_DFL);
+    ::signal(SIGPIPE, SIG_DFL);
+    ::signal(SIGTERM, SIG_DFL);
+#endif
 }
 
 inline std::string trim_line(std::string line)
@@ -169,12 +179,15 @@ inline void sleep_milliseconds(long milliseconds)
 // consumed (never echoed) to keep the job output buffer small.
 //
 // Returns the same codes as run_bounded(): the exit status of the command,
-// 128+signal if it was killed by a signal, 124 on timeout, -1 on setup errors.
+// 128+signal if it was killed by a signal, 124 on timeout,
+// kCancelledExitCode on cancellation, -1 on setup errors.
 inline int run_streaming_command(const std::vector<std::string> &args, int timeout_seconds,
                                  const std::function<void(const std::string &)> &on_line,
-                                 const std::function<void()> &on_heartbeat = {})
+                                 const std::function<void()> &on_heartbeat = {},
+                                 const std::function<bool()> &should_cancel = {})
 {
     if (args.empty()) return -1;
+    if (should_cancel && should_cancel()) return kCancelledExitCode;
     int pipe_fds[2];
     if (::pipe(pipe_fds) != 0) return -1;
     const pid_t pid = ::fork();
@@ -195,6 +208,7 @@ inline int run_streaming_command(const std::vector<std::string> &args, int timeo
         if (getppid() != parent) _exit(128 + SIGTERM);
 #endif
         apply_child_locale();
+        reset_child_signals();
         std::vector<const char *> view;
         for (const auto &item : args) view.push_back(item.c_str());
         view.push_back(nullptr);
@@ -255,6 +269,11 @@ inline int run_streaming_command(const std::vector<std::string> &args, int timeo
                 child_exited = true;
                 wait_failed = true;
                 drain_deadline = now + std::chrono::milliseconds(1000);
+            } else if (should_cancel && should_cancel()) {
+                terminate_child();
+                flush_pending();
+                ::close(pipe_fds[0]);
+                return kCancelledExitCode;
             } else if (now >= deadline) {
                 terminate_child();
                 flush_pending();
@@ -319,6 +338,11 @@ inline int run_streaming_command(const std::vector<std::string> &args, int timeo
             wait_failed = true;
             child_exited = true;
             break;
+        }
+        if (should_cancel && should_cancel()) {
+            terminate_child();
+            flush_pending();
+            return kCancelledExitCode;
         }
         if (std::chrono::steady_clock::now() >= deadline) {
             terminate_child();

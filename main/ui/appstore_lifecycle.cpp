@@ -70,7 +70,7 @@ bool AppStoreLifecycle::should_quit()
     else if (package_job_.phase == PackageJobPhase::Finalize) phase = ShutdownJobPhase::Finalize;
     const ShutdownAction action = shutdown_action(
         exit_.requested(), package_job_.running, package_job_.pending_start,
-        exit_.job_cancel_sent(), phase, package_job_.sudo_request_id != 0);
+        exit_.job_cancel_sent(), phase);
     if (action == ShutdownAction::Ready) return exit_.worker_count() == 0;
     if (action == ShutdownAction::KeepRunning) return false;
     if (elapsed(now, exit_.job_retry_tick()) < 250) return false;
@@ -84,10 +84,6 @@ bool AppStoreLifecycle::should_quit()
     } else if (action == ShutdownAction::CancelPrepare) {
         if (dependencies_.cancel_prepare && dependencies_.cancel_prepare())
             exit_.job_cancel_sent() = true;
-    } else if (action == ShutdownAction::CancelSudo) {
-        const int rc = dependencies_.cancel_sudo ?
-            dependencies_.cancel_sudo(package_job_.sudo_request_id) : -1;
-        if (rc == 0 || rc == -ENOENT) exit_.job_cancel_sent() = true;
     }
     return false;
 }

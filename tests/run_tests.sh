@@ -7,6 +7,7 @@ build_dir="${TMPDIR:-/tmp}/appstore-tests"
 ext_components_path="${CARDPUTERZERO_EXT_COMPONENTS_PATH:-$(dirname "$0")/../../../ext_components}"
 mkdir -p "$build_dir"
 "$(dirname "$0")/test_backend_boundaries.sh"
+python3 "$(dirname "$0")/test_package_status_contract.py"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/interface" -I"$(dirname "$0")/../main/ui" \
     "$(dirname "$0")/test_appstore_paths.cpp" \
@@ -18,6 +19,12 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$(dirname "$0")/test_catalog_state.cpp" \
     "$(dirname "$0")/../main/ui/catalog_state.cpp" \
     -o "$build_dir/test_catalog_state"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$(dirname "$0")/../main/interface" \
+    "$(dirname "$0")/test_package_status.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_protocol.cpp" \
+    -o "$build_dir/test_package_status"
+"$build_dir/test_package_status"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$(dirname "$0")/../main/ui" \
     "$(dirname "$0")/test_horizontal_marquee.cpp" \
@@ -307,11 +314,35 @@ fi
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -isystem "$(dirname "$0")/../../../SDK/components/utilities/include" \
     "$(dirname "$0")/test_native_backend.cpp" -o "$build_dir/test_native_backend"
+sdk_root="${CARDPUTERZERO_SDK_PATH:-$ext_components_path/../SDK}"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
+    -I"$(dirname "$0")/../main/backend" -I"$(dirname "$0")/../main/interface" \
+    -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/ui" \
+    -I"$ext_components_path/cp0_lvgl/include" \
+    -I"$sdk_root/github_source/eventpp/include" \
+    -isystem "$sdk_root/components/utilities/include" \
+    "$(dirname "$0")/../main/backend/appstore_native.cpp"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
+    -I"$(dirname "$0")/../main/backend" -I"$(dirname "$0")/../main/interface" \
+    -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/ui" \
+    -I"$ext_components_path/cp0_lvgl/include" \
+    -I"$sdk_root/github_source/eventpp/include" \
+    -isystem "$sdk_root/components/utilities/include" \
+    "$(dirname "$0")/../main/interface/appstore_client.cpp"
 native_binary="$(dirname "$0")/../dist/M5CardputerZero-AppStore"
-if file "$native_binary" | grep -q 'ELF' && [ "$(uname -s)" != "Linux" ]; then
-    echo "native backend runtime tests skipped: Linux target binary on $(uname -s)"
+native_arch=""
+if [ -f "$native_binary" ]; then
+    case "$(file -b "$native_binary")" in
+        *aarch64*) native_arch=aarch64 ;;
+        *x86-64*) native_arch=x86_64 ;;
+    esac
+fi
+host_arch=$(uname -m)
+if [ "$(uname -s)" != "Linux" ] || { [ -n "$native_arch" ] && [ "$native_arch" != "$host_arch" ]; }; then
+    echo "native backend runtime tests skipped: ${native_arch:-native} binary on $host_arch $(uname -s)"
 else
     "$build_dir/test_native_backend" "$native_binary"
     "$(dirname "$0")/test_native_backend.sh"
     "$(dirname "$0")/test_package_repair_helper.sh" "$native_binary"
+    "$(dirname "$0")/test_package_helper_detach.py" "$native_binary"
 fi

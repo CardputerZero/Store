@@ -6,6 +6,8 @@
 
 #include "appstore_protocol.hpp"
 
+#include <sstream>
+
 namespace appstore {
 
 std::string tsv_unescape(const std::string &value)
@@ -39,6 +41,28 @@ std::vector<std::string> split_tab(const std::string &line)
     }
     fields.push_back(tsv_unescape(current));
     return fields;
+}
+
+ParsedPackageStatus parse_package_status(const std::string &output)
+{
+    ParsedPackageStatus status;
+    std::istringstream stream(output);
+    std::string line;
+    while (std::getline(stream, line)) {
+        const auto fields = split_tab(line);
+        if (fields.empty()) continue;
+        if (fields[0] == "PACKAGE_RUNNING") {
+            status.valid = true;
+            status.running = true;
+            return status;
+        }
+        if (fields[0] == "PACKAGE_IDLE") {
+            status.valid = true;
+            status.running = false;
+            return status;
+        }
+    }
+    return status;
 }
 
 } // namespace appstore

@@ -37,7 +37,8 @@ public:
     PackageJobResultSnapshot result_snapshot() const;
     void set_completion(int result_code, bool is_done);
     bool parse_prepare_output(const std::string &output);
-    std::vector<std::string> sudo_arguments(const std::string &backend_executable) const;
+    std::vector<std::string> sudo_arguments(const std::string &backend_executable,
+                                            bool detach_helper = false) const;
 
     bool running = false;
     bool pending_start = false;
@@ -60,6 +61,8 @@ public:
     int progress = -1;
     uint32_t start_tick = 0;
     bool cancel_requested = false;
+    bool cancel_sent = false;
+    bool cancel_by_user = false;
 
 private:
     mutable std::mutex result_mutex_;

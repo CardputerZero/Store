@@ -173,6 +173,17 @@ PackageProgressViewModel AppStoreViewModelFactory::progress(uint32_t now) const
     model.progress = package_job_.progress;
     if (package_job_.progress >= 0)
         model.detail += " " + std::to_string(package_job_.progress) + "%";
+    switch (package_job_.phase) {
+        case PackageJobPhase::Sudo:
+            model.footer_hint = "Esc cancels \xC2\xB7 Continues if closed";
+            break;
+        case PackageJobPhase::Prepare:
+            model.footer_hint = "Esc cancels";
+            break;
+        default:
+            model.footer_hint = "Please wait";
+            break;
+    }
     model.elapsed_seconds = package_job_.start_tick
         ? static_cast<uint32_t>(now - package_job_.start_tick) / 1000 : 0;
     return model;

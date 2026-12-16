@@ -35,7 +35,6 @@ public:
         std::function<bool()> sync_running;
         std::function<bool()> cancel_sync;
         std::function<bool()> cancel_prepare;
-        std::function<int(uint64_t)> cancel_sudo;
         std::function<void(const std::string &, int)> finish_package;
         std::function<uint32_t()> tick_now;
     };

@@ -920,7 +920,7 @@ void AppDetailPage::render_progress(const PageRenderContext &context,
     marquee_label(root, model.detail, 10, 128, 300, detail_font->line_height, detail_font,
                   kSecondaryText, progress_detail_marquee_, model.detail,
                   LV_TEXT_ALIGN_CENTER);
-    const std::string footer = "Keep Store open \xC2\xB7 " +
+    const std::string footer = model.footer_hint + " \xC2\xB7 " +
         std::to_string(model.elapsed_seconds) + "s";
     const lv_font_t *footer_font = store_font(footer, 10);
     center_label(root, footer, 10, kHintMiddle - glyph_middle(footer_font, 'H'),

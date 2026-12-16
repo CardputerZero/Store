@@ -13,20 +13,18 @@ using appstore_ui::shutdown_action;
 
 int main()
 {
-    assert(shutdown_action(false, false, false, false, ShutdownJobPhase::Idle, false) ==
+    assert(shutdown_action(false, false, false, false, ShutdownJobPhase::Idle) ==
            ShutdownAction::KeepRunning);
-    assert(shutdown_action(true, false, false, false, ShutdownJobPhase::Idle, false) ==
+    assert(shutdown_action(true, false, false, false, ShutdownJobPhase::Idle) ==
            ShutdownAction::Ready);
-    assert(shutdown_action(true, true, true, false, ShutdownJobPhase::Prepare, false) ==
+    assert(shutdown_action(true, true, true, false, ShutdownJobPhase::Prepare) ==
            ShutdownAction::CancelPendingPrepare);
-    assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Prepare, false) ==
+    assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Prepare) ==
            ShutdownAction::CancelPrepare);
-    assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Sudo, true) ==
-           ShutdownAction::CancelSudo);
-    assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Sudo, false) ==
+    assert(shutdown_action(true, true, false, true, ShutdownJobPhase::Prepare) ==
            ShutdownAction::KeepRunning);
-    assert(shutdown_action(true, true, false, true, ShutdownJobPhase::Sudo, true) ==
-           ShutdownAction::KeepRunning);
-    assert(shutdown_action(true, true, true, false, ShutdownJobPhase::Finalize, false) ==
-           ShutdownAction::KeepRunning);
+    assert(shutdown_action(true, true, false, false, ShutdownJobPhase::Sudo) ==
+           ShutdownAction::Ready);
+    assert(shutdown_action(true, true, true, false, ShutdownJobPhase::Finalize) ==
+           ShutdownAction::Ready);
 }

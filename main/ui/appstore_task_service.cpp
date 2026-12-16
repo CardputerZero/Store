@@ -26,6 +26,21 @@ TaskStartResult AppStoreTaskService::request_summary(appstore::SortRule rule,
     return TaskStartResult::Started;
 }
 
+TaskStartResult AppStoreTaskService::request_package_status(PackageStatusLoader loader)
+{
+    auto ticket = tasks_.package_status().start({});
+    if (!ticket) return TaskStartResult::Deferred;
+    if (workers_.start([this, ticket = *ticket, loader = std::move(loader)]() mutable {
+            appstore::SummaryData status = loader();
+            status.package_status_only = true;
+            tasks_.package_status().finish(ticket.generation, std::move(status));
+        }) != 0) {
+        tasks_.package_status().fail_start(ticket->generation);
+        return TaskStartResult::Failed;
+    }
+    return TaskStartResult::Started;
+}
+
 TaskStartResult AppStoreTaskService::request_registry_refresh(std::string fallback,
                                                               RegistryLoader loader)
 {

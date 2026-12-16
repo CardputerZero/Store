@@ -150,5 +150,24 @@ int main()
     assert((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
     assert(session.catalog.visible().size() == 3);
 
+    summary.warning = "Package installation still running";
+    summary.package_running = true;
+    controller.apply_summary(summary);
+    assert(session.package_running);
+    assert(session.status.value() == "Package installation still running");
+    summary.warning.clear();
+    summary.package_running = false;
+    controller.apply_summary(summary);
+    assert(!session.package_running);
+    assert(session.status.value().empty());
+    summary.package_running = true;
+    summary.saw_meta = true;
+    controller.apply_summary(summary);
+    assert(session.package_running);
+    appstore::SummaryData failed;
+    failed.warning = "Unable to load cache";
+    controller.apply_summary(failed);
+    assert(session.package_running);
+
     std::cout << "catalog controller tests passed\n";
 }

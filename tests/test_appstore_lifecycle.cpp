@@ -20,7 +20,6 @@ int main()
     std::string calls;
     int finish_calls = 0;
     int prepare_cancels = 0;
-    int sudo_cancels = 0;
     AppStoreLifecycle lifecycle(
         session, job, exit,
         {[&](int argc, char **) { assert(argc == 2); calls += 'C'; },
@@ -32,7 +31,6 @@ int main()
          [&]() { calls += 'B'; }, [&]() { calls += 'X'; },
          []() { return false; }, []() { return true; },
          [&]() { ++prepare_cancels; return true; },
-         [&](uint64_t) { ++sudo_cancels; return 0; },
          [&](const std::string &, int) { ++finish_calls; },
          [&]() { return now; }});
 
@@ -59,7 +57,7 @@ int main()
         session, prepare_job, prepare_exit,
         {{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
          []() { return false; }, []() { return true; },
-         [&]() { ++prepare_cancels; return true; }, {}, {}, [&]() { return now; }});
+         [&]() { ++prepare_cancels; return true; }, {}, [&]() { return now; }});
     assert(!prepare_lifecycle.should_quit());
     assert(prepare_cancels == 1 && prepare_exit.job_cancel_sent());
 
@@ -72,11 +70,9 @@ int main()
     AppStoreLifecycle sudo_lifecycle(
         session, sudo_job, sudo_exit,
         {{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-         []() { return false; }, []() { return true; }, {},
-         [&](uint64_t id) { assert(id == 42); ++sudo_cancels; return 0; },
-         {}, [&]() { return now; }});
-    assert(!sudo_lifecycle.should_quit());
-    assert(sudo_cancels == 1 && sudo_exit.job_cancel_sent());
+         []() { return false; }, []() { return true; }, {}, {}, [&]() { return now; }});
+    assert(sudo_lifecycle.should_quit());
+    assert(!sudo_exit.job_cancel_sent());
     assert(finish_calls == 0);
 
     std::cout << "appstore lifecycle tests passed\n";

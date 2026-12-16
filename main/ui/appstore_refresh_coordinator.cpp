@@ -37,6 +37,9 @@ RefreshPollResult AppStoreRefreshCoordinator::poll(uint32_t now)
     render_if(result.plan);
     if (dependencies_.poll_summary) result.summary = dependencies_.poll_summary();
     render_if(result.summary);
+    if (dependencies_.poll_package_status)
+        result.package_status = dependencies_.poll_package_status();
+    render_if(result.package_status);
     if (dependencies_.status_expired)
         result.status_timeout = dependencies_.status_expired(now);
     render_if(result.status_timeout);
