@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <grp.h>
 #include <iomanip>
 #include <map>
 #include <mutex>
@@ -90,7 +91,23 @@ fs::path installed_path() { return state_dir() / "installed.json"; }
 fs::path pending_path() { return state_dir() / "pending-package.json"; }
 fs::path completed_path() { return state_dir() / "completed-package.json"; }
 
-void trigger_install_report_flush()
+void trigger_install_report_after_install(install_report::RecordOutcome outcome)
+{
+    try {
+        if (g_ui_backend_context.load()) {
+            if (outcome != install_report::RecordOutcome::Skipped)
+                install_report::request_async_flush(state_dir());
+        } else if (outcome != install_report::RecordOutcome::Skipped) {
+            // Short-lived CLI: persist first, then notify the user timer or
+            // hand delivery to a detached one-shot helper so the successful
+            // install never waits on network.
+            install_report::request_detached_flush(state_dir());
+        }
+    } catch (...) {
+    }
+}
+
+void trigger_install_report_controlled_flush()
 {
     try {
         if (g_ui_backend_context.load())
@@ -733,7 +750,9 @@ std::string full_registry_url(const std::string &index_url)
 std::string app_key(const json &app)
 {
     for (const char *key : {"uuid", "share_code", "id", "title"}) {
-        std::string value = app.value(key, "");
+        const auto it = app.find(key);
+        if (it == app.end() || !it->is_string()) continue;
+        const std::string value = it->get<std::string>();
         if (!value.empty()) return value;
     }
     return "";
@@ -1720,6 +1739,101 @@ bool report_package_from_snapshot(const json &app, const std::string &transactio
     return true;
 }
 
+bool report_uuid_from_snapshot(const json &app, std::string &uuid)
+{
+    uuid.clear();
+    if (!app.is_object()) return false;
+    const auto field_it = app.find("uuid");
+    if (field_it == app.end() || !field_it->is_string()) return false;
+    return install_report::normalize_app_uuid(field_it->get<std::string>(), uuid);
+}
+
+struct PendingInstallCandidate {
+    std::string action;
+    std::string app_id;
+    std::string transaction_id;
+    std::string package;
+    std::string expected_version;
+};
+
+bool parse_pending_install_candidate(const json &pending,
+                                     const std::string &pending_file,
+                                     PendingInstallCandidate &candidate)
+{
+    try {
+        if (!pending.is_object() || pending.empty()) return false;
+        const auto helper_it = pending.find("helper_completed");
+        if (helper_it == pending.end() || !helper_it->is_boolean() ||
+            !helper_it->get<bool>())
+            return false;
+        const auto action_it = pending.find("action");
+        if (action_it == pending.end() || !action_it->is_string()) return false;
+        const std::string action = action_it->get<std::string>();
+        if (action != "install" && action != "reinstall" && action != "upgrade")
+            return false;
+        const auto app_id_it = pending.find("app_id");
+        if (app_id_it == pending.end() || !app_id_it->is_string()) return false;
+        const std::string app_id = app_id_it->get<std::string>();
+        if (app_id.empty()) return false;
+        const auto tx_it = pending.find("transaction_id");
+        if (tx_it == pending.end() || !tx_it->is_string()) return false;
+        const std::string transaction_id = tx_it->get<std::string>();
+        if (transaction_id.empty()) return false;
+        const auto package_it = pending.find("package");
+        if (package_it == pending.end() || !package_it->is_string()) return false;
+        const std::string package = package_it->get<std::string>();
+        if (!valid_debian_package_name(package)) return false;
+        const auto expected_it = pending.find("expected_package_version");
+        if (expected_it == pending.end() || !expected_it->is_string()) return false;
+        const std::string expected_version = expected_it->get<std::string>();
+        if (expected_version.empty()) return false;
+        if (const auto deb_it = pending.find("deb_path");
+            deb_it != pending.end() && !deb_it->is_string())
+            return false;
+        const auto false_flag = [&](const char *name) {
+            const auto it = pending.find(name);
+            return it == pending.end() || (it->is_boolean() && !it->get<bool>());
+        };
+        if (!false_flag("helper_failed") || !false_flag("helper_timed_out") ||
+            !false_flag("repair_failed"))
+            return false;
+        bool repair_requested = false;
+        bool repair_completed = false;
+        std::string repair_outcome;
+        bool has_repair_outcome = false;
+        const auto requested_it = pending.find("repair_requested");
+        if (requested_it != pending.end()) {
+            if (!requested_it->is_boolean()) return false;
+            repair_requested = requested_it->get<bool>();
+        }
+        const auto completed_it = pending.find("repair_completed");
+        if (completed_it != pending.end()) {
+            if (!completed_it->is_boolean()) return false;
+            repair_completed = completed_it->get<bool>();
+        }
+        const auto outcome_it = pending.find("repair_outcome");
+        if (outcome_it != pending.end()) {
+            if (!outcome_it->is_string()) return false;
+            has_repair_outcome = true;
+            repair_outcome = outcome_it->get<std::string>();
+        }
+        if (repair_requested || repair_completed || has_repair_outcome) {
+            if (!repair_completed || repair_outcome != "completed") return false;
+        }
+        const auto snapshot_it = pending.find("app_snapshot");
+        if (snapshot_it == pending.end() || !snapshot_it->is_object()) return false;
+        std::string snapshot_package;
+        if (!report_package_from_snapshot(*snapshot_it, package, snapshot_package))
+            return false;
+        if (app_key(*snapshot_it).empty()) return false;
+        if (package_cancel_requested(pending_file, transaction_id)) return false;
+        candidate = {action, app_id, transaction_id, package, expected_version};
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool package_reached_original_target(const json &pending, const PackageState &state)
 {
     if (!state.known) return false;
@@ -1982,6 +2096,135 @@ int repair_package_state(json &pending, const fs::path &pending_file,
     return remove_result == 0 ? 1 : remove_result;
 }
 
+constexpr int kUserTimerWakeTimeoutMs = 200;
+
+struct UserTimerWakePlan {
+    uid_t uid = 0;
+    gid_t gid = 0;
+    std::string program;
+    std::vector<std::string> argv;
+    std::vector<std::string> envp;
+};
+
+bool build_user_timer_wake_plan(const fs::path &pending_file, const json &pending,
+                                UserTimerWakePlan &plan)
+{
+    if (geteuid() != 0) return false;
+    const char *sudo_uid = std::getenv("SUDO_UID");
+    if (!sudo_uid || std::string(sudo_uid) != "1000") return false;
+    const char *state_override = std::getenv("M5APPSTORE_STATE_DIR");
+    if (state_override && state_override[0]) return false;
+    // The privileged helper is only allowed to wake the standard device's
+    // user timer.  Never let report configuration or test seams enter this
+    // path; custom/test configuration keeps the existing next-start recovery.
+    for (const char *name : {"M5APPSTORE_INSTALL_REPORT_URL",
+                             "M5APPSTORE_INSTALL_REPORT_CA_BUNDLE",
+                             "M5APPSTORE_INSTALL_REPORT_TIMEOUT",
+                             "M5APPSTORE_INSTALL_REPORT_SERIAL_FILE",
+                             "M5APPSTORE_INSTALL_REPORT_TEST_SYSTEMCTL"}) {
+        if (std::getenv(name) != nullptr) return false;
+    }
+    const passwd *user = getpwuid(1000);
+    if (!user || user->pw_uid != 1000 || !user->pw_name || !user->pw_name[0] ||
+        !user->pw_dir || user->pw_dir[0] != '/')
+        return false;
+    if (const char *sudo_user = std::getenv("SUDO_USER");
+        sudo_user && sudo_user[0] && std::string(sudo_user) != user->pw_name)
+        return false;
+    const fs::path default_pending = fs::path(user->pw_dir) /
+        ".local/share/cardputerzero-appstore/pending-package.json";
+    if (pending_file.empty() || pending_file.is_relative()) return false;
+    std::error_code ec;
+    const fs::path resolved_pending = fs::weakly_canonical(pending_file, ec);
+    if (ec) return false;
+    const fs::path resolved_default = fs::weakly_canonical(default_pending, ec);
+    if (ec || resolved_pending != resolved_default) return false;
+    struct stat info {};
+    if (::lstat(pending_file.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+        return false;
+    PendingInstallCandidate candidate;
+    if (!parse_pending_install_candidate(pending, pending_file.string(), candidate))
+        return false;
+    plan.uid = user->pw_uid;
+    plan.gid = user->pw_gid;
+    plan.program = "/usr/bin/systemctl";
+    plan.argv = {"--user", "--no-block", "restart", "appstore.timer"};
+    const std::string runtime_dir = "/run/user/1000";
+    plan.envp = {
+        "HOME=" + std::string(user->pw_dir),
+        "USER=" + std::string(user->pw_name),
+        "LOGNAME=" + std::string(user->pw_name),
+        "XDG_RUNTIME_DIR=" + runtime_dir,
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=" + runtime_dir + "/bus",
+    };
+    return true;
+}
+
+bool send_user_timer_wake(const UserTimerWakePlan &plan)
+{
+    std::vector<std::string> arguments;
+    arguments.reserve(plan.argv.size() + 1);
+    arguments.push_back(plan.program);
+    arguments.insert(arguments.end(), plan.argv.begin(), plan.argv.end());
+    std::vector<char *> argv;
+    argv.reserve(arguments.size() + 1);
+    for (auto &item : arguments) argv.push_back(const_cast<char *>(item.c_str()));
+    argv.push_back(nullptr);
+    std::vector<char *> envp;
+    envp.reserve(plan.envp.size() + 1);
+    for (const auto &item : plan.envp) envp.push_back(const_cast<char *>(item.c_str()));
+    envp.push_back(nullptr);
+    const pid_t pid = ::fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        package_stream::reset_child_signals();
+        if (::setgroups(0, nullptr) != 0) ::_exit(126);
+        if (::setresgid(plan.gid, plan.gid, plan.gid) != 0) ::_exit(126);
+        if (::setresuid(plan.uid, plan.uid, plan.uid) != 0) ::_exit(126);
+        if (::geteuid() != plan.uid || ::getuid() != plan.uid ||
+            ::getegid() != plan.gid || ::getgid() != plan.gid)
+            ::_exit(126);
+        const int devnull = ::open("/dev/null", O_RDWR);
+        if (devnull < 0) ::_exit(126);
+        ::dup2(devnull, STDIN_FILENO);
+        ::dup2(devnull, STDOUT_FILENO);
+        ::dup2(devnull, STDERR_FILENO);
+        if (devnull > STDERR_FILENO) ::close(devnull);
+        for (int fd = 3; fd < 1024; ++fd) ::close(fd);
+        ::execve(plan.program.c_str(), argv.data(), envp.data());
+        ::_exit(127);
+    }
+    int status = 0;
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(kUserTimerWakeTimeoutMs);
+    for (;;) {
+        const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+        if (waited == pid) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        if (waited < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            ::kill(pid, SIGKILL);
+            while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+            }
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+void notify_user_timer_after_helper_success(const fs::path &pending_file,
+                                            const json &pending)
+{
+    try {
+        UserTimerWakePlan plan;
+        if (!build_user_timer_wake_plan(pending_file, pending, plan)) return;
+        (void)send_user_timer_wake(plan);
+    } catch (...) {
+    }
+}
+
 int package_helper(const std::string &action, const std::string &value, bool reinstall,
                    bool force_overwrite,
                    const std::string &desktop, const std::vector<std::string> &execs,
@@ -2038,6 +2281,8 @@ int package_helper(const std::string &action, const std::string &value, bool rei
                 throw std::runtime_error("package repair failed with exit code " +
                                          std::to_string(result));
             unlock_transaction(fd);
+            fd = -1;
+            notify_user_timer_after_helper_success(path, pending);
             return 0;
         }
         std::vector<std::string> command;
@@ -2135,6 +2380,8 @@ int package_helper(const std::string &action, const std::string &value, bool rei
         write_json(path, pending);
         std::printf("PACKAGE_HELPER\t%s\t%s\n", action.c_str(), value.c_str());
         unlock_transaction(fd);
+        fd = -1;
+        notify_user_timer_after_helper_success(path, pending);
         return 0;
     } catch (const std::exception &error) {
         if (transaction_validated) {
@@ -2209,13 +2456,34 @@ void record_completed(const json &pending, const std::string &version)
     write_json(completed_path(), completed);
 }
 
+void persist_successful_install_locked(const json &pending, const json &app,
+                                       const std::string &key, const std::string &package,
+                                       const std::string &version)
+{
+    json records = installed_records();
+    const std::vector<std::string> files = package_files(package);
+    records[key] = {{"package", package},
+                    {"version", version},
+                    {"deb_path", pending.value("deb_path", "")},
+                    {"installed_at", now_text()},
+                    {"title", localized(app, "title")},
+                    {"exec", applaunch_exec(app)},
+                    {"files", files}};
+    write_json(installed_path(), records);
+    record_completed(pending, version);
+    fs::remove(pending_path());
+}
+
 std::string finalize_package(const std::string &action, const std::string &id, const std::string &tx, int &rc,
                              bool trigger_report_flush = true)
 {
     std::ostringstream out;
     int fd = -1;
     bool report_install = false;
+    bool report_skipped_snapshot = false;
     std::string report_package;
+    std::string report_uuid;
+    std::string report_skip_reason;
     try {
         lock_transaction(fd);
         json pending = read_json(pending_path());
@@ -2278,13 +2546,7 @@ std::string finalize_package(const std::string &action, const std::string &id, c
             if (!state.known || !state.installed) throw std::runtime_error("package is not installed after " + action + ": " + package);
             std::string expected = pending.value("expected_package_version", "");
             if (expected.empty() || state.version != expected) throw std::runtime_error(action + " did not install the expected package version");
-            const std::vector<std::string> files = package_files(package);
-            records[key] = {{"package", package}, {"version", state.version}, {"deb_path", pending.value("deb_path", "")},
-                            {"installed_at", now_text()}, {"title", localized(app, "title")},
-                            {"exec", applaunch_exec(app)}, {"files", files}};
-            write_json(installed_path(), records);
-            record_completed(pending, state.version);
-            fs::remove(pending_path());
+            persist_successful_install_locked(pending, app, key, package, state.version);
             emit(out, "PROGRESS", action == "upgrade" ? "upgrade" : "install", 1, 1, 100,
                  action == "upgrade" ? "Upgrade complete" : "Install complete");
             if (repaired)
@@ -2292,17 +2554,37 @@ std::string finalize_package(const std::string &action, const std::string &id, c
                      pending.value("repair_detail", "Interrupted package configured"));
             emit(out, action == "upgrade" ? "UPGRADED" : "INSTALLED", key, localized(app, "title"));
             emit(out, "PACKAGE_RESULT", action, key, package, state.version);
-            if ((action == "install" || action == "reinstall" || action == "upgrade") &&
-                report_package_from_snapshot(app, package, report_package))
-                report_install = true;
+            if (action == "install" || action == "reinstall" || action == "upgrade") {
+                const bool package_ok =
+                    report_package_from_snapshot(app, package, report_package);
+                const bool uuid_ok = report_uuid_from_snapshot(app, report_uuid);
+                if (package_ok && uuid_ok) {
+                    report_install = true;
+                } else {
+                    report_skipped_snapshot = true;
+                    report_skip_reason =
+                        !package_ok ? "package snapshot missing, invalid, or mismatched"
+                                    : "snapshot uuid missing or invalid";
+                }
+            }
         }
         rc = 0;
     } catch (const std::exception &error) { emit(out, "ERROR", error.what(), 1); rc = 1; }
     unlock_transaction(fd);
     if (report_install) {
-        try { install_report::record_successful_install(state_dir(), report_package); }
-        catch (...) {}
-        if (trigger_report_flush) trigger_install_report_flush();
+        install_report::RecordOutcome outcome = install_report::RecordOutcome::Skipped;
+        try {
+            outcome =
+                install_report::record_successful_install_checked(
+                    state_dir(), report_package, report_uuid);
+        } catch (...) {
+        }
+        if (trigger_report_flush) trigger_install_report_after_install(outcome);
+    } else if (report_skipped_snapshot) {
+        try {
+            install_report::note_report_skipped(state_dir(), report_skip_reason);
+        } catch (...) {
+        }
     }
     return out.str();
 }
@@ -2382,6 +2664,191 @@ void reconcile_pending(bool defer_report_flush)
     if (finalize) {
         int ignored = 0;
         finalize_package(action, app_id, tx, ignored, !defer_report_flush);
+    }
+}
+
+enum class SnapshotLockStatus {
+    Acquired,
+    Busy,
+    Unavailable,
+};
+
+SnapshotLockStatus try_lock_snapshot_for_tick(int &fd)
+{
+    fd = -1;
+    const fs::path lock = state_dir() / "package-transaction.lock";
+    fd = ::open(lock.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    if (fd < 0) return SnapshotLockStatus::Unavailable;
+    for (;;) {
+        if (::flock(fd, LOCK_EX | LOCK_NB) == 0) return SnapshotLockStatus::Acquired;
+        const int error = errno;
+        if (error == EINTR) continue;
+        ::close(fd);
+        fd = -1;
+        if (error == EWOULDBLOCK || error == EAGAIN) return SnapshotLockStatus::Busy;
+        return SnapshotLockStatus::Unavailable;
+    }
+}
+
+bool read_regular_pending_for_tick(json &pending)
+{
+    const fs::path path = pending_path();
+    struct stat info {};
+    if (::lstat(path.c_str(), &info) != 0) return false;
+    if (!S_ISREG(info.st_mode)) return false;
+    if (info.st_size < 0 || info.st_size > 1024 * 1024) return false;
+    json value = read_json(path);
+    if (!value.is_object() || value.empty()) return false;
+    pending = std::move(value);
+    return true;
+}
+
+bool tick_pending_candidate(const json &pending, PendingInstallCandidate &candidate)
+{
+    return parse_pending_install_candidate(pending, pending_path().string(), candidate);
+}
+
+enum class TickHandoffStatus {
+    Nothing,
+    Settled,
+    Busy,
+    Retry,
+    Rejected,
+};
+
+struct TickHandoffResult {
+    TickHandoffStatus status = TickHandoffStatus::Nothing;
+    bool report_enqueued = false;
+};
+
+bool verified_successful_pending_state(const PendingInstallCandidate &candidate)
+{
+    const PackageState state = package_state(candidate.package);
+    return state.known && state.installed &&
+           state.version == candidate.expected_version;
+}
+
+// Best-effort hand-off for a background helper that completed while the UI was
+// gone.  Only a strictly verified completed install/reinstall/upgrade is
+// finalized here, with one shared persistence path and candidate validation.
+// Invalid, incomplete, mismatched or rollback/restore pending records are left
+// untouched.  Lock-busy / state-write failures keep the pending record for a
+// later retry and are reported so a stopped user timer can be restored.
+TickHandoffResult attempt_tick_handoff(bool skip_tick_when_lock_busy = false)
+{
+    try {
+        json pending;
+        if (!read_regular_pending_for_tick(pending)) return {};
+        PendingInstallCandidate candidate;
+        if (!tick_pending_candidate(pending, candidate)) return {};
+        int fd = -1;
+        const SnapshotLockStatus lock = try_lock_snapshot_for_tick(fd);
+        if (lock != SnapshotLockStatus::Acquired) {
+            if (skip_tick_when_lock_busy && lock == SnapshotLockStatus::Busy)
+                return {TickHandoffStatus::Busy, false};
+            // Never treat a wrong-version/unknown-dpkg pending record as new
+            // work.  Only a package state that already satisfies the pending
+            // success expectation needs a retry wake.
+            bool verified = false;
+            try {
+                verified = verified_successful_pending_state(candidate);
+            } catch (...) {
+                return {TickHandoffStatus::Retry, false};
+            }
+            if (!verified) return {TickHandoffStatus::Rejected, false};
+            return {lock == SnapshotLockStatus::Busy ? TickHandoffStatus::Busy
+                                                     : TickHandoffStatus::Retry,
+                    false};
+        }
+        std::string report_package;
+        std::string report_uuid;
+        std::string report_skip_reason;
+        bool report_ready = false;
+        TickHandoffStatus status = TickHandoffStatus::Nothing;
+        try {
+            json current;
+            PendingInstallCandidate current_candidate;
+            if (!read_regular_pending_for_tick(current) ||
+                !tick_pending_candidate(current, current_candidate)) {
+                status = TickHandoffStatus::Nothing;
+            } else {
+                const PackageState state = package_state(current_candidate.package);
+                if (!state.known || !state.installed ||
+                    state.version != current_candidate.expected_version) {
+                    status = TickHandoffStatus::Rejected;
+                } else {
+                    const json app = current.value("app_snapshot", json::object());
+                    const std::string key = app_key(app);
+                    std::string snapshot_package;
+                    if (key.empty() ||
+                        !report_package_from_snapshot(app, current_candidate.package,
+                                                      snapshot_package)) {
+                        status = TickHandoffStatus::Rejected;
+                    } else {
+                        const bool uuid_ok =
+                            report_uuid_from_snapshot(app, report_uuid);
+                        persist_successful_install_locked(current, app, key,
+                                                          current_candidate.package,
+                                                          state.version);
+                        if (uuid_ok) {
+                            report_package = snapshot_package;
+                            report_ready = true;
+                        } else {
+                            report_skip_reason = "snapshot uuid missing or invalid";
+                        }
+                        status = TickHandoffStatus::Settled;
+                    }
+                }
+            }
+        } catch (...) {
+            // Lock unavailability or installed/completed state write failure:
+            // preserve the pending record for a later retry.
+            status = TickHandoffStatus::Retry;
+        }
+        unlock_transaction(fd);
+        if (status == TickHandoffStatus::Settled) {
+            if (!report_ready) {
+                try {
+                    install_report::note_report_skipped(state_dir(),
+                                                        report_skip_reason);
+                } catch (...) {
+                }
+                return {TickHandoffStatus::Settled, false};
+            }
+            bool enqueued = false;
+            try {
+                const install_report::RecordOutcome outcome =
+                    install_report::record_successful_install_checked(
+                        state_dir(), report_package, report_uuid);
+                enqueued = outcome != install_report::RecordOutcome::Skipped;
+            } catch (...) {
+            }
+            return {TickHandoffStatus::Settled, enqueued};
+        }
+        return {status, false};
+    } catch (...) {
+        return {};
+    }
+}
+
+void finish_tick_handoff_after_run()
+{
+    try {
+        const TickHandoffResult late = attempt_tick_handoff();
+        if (late.status == TickHandoffStatus::Settled && late.report_enqueued) {
+            // A helper completed after the tick's entry check (or during its
+            // final stop).  The event is now persisted; request the same
+            // detached flush / timer refresh used by normal CLI finalization.
+            (void)install_report::request_detached_flush(state_dir());
+        } else if (late.status == TickHandoffStatus::Busy ||
+                   late.status == TickHandoffStatus::Retry) {
+            // The tick may have stopped the timer while the verified pending
+            // record still needed a retry (transaction lock busy or temporary
+            // state-write failure).  Restore the stopped timer once; `start`
+            // is a no-op when the timer is still active.
+            install_report::start_install_report_timer(state_dir());
+        }
+    } catch (...) {
     }
 }
 
@@ -2469,6 +2936,12 @@ std::string dispatch(const std::vector<std::string> &args, int &rc)
     if (command == "--clear-registry-cache") {
         clear_registry_cache();
         emit(out, "CACHE_CLEARED", "registry");
+        return out.str();
+    }
+    if (command == "--flush-install-reports" && args.size() >= 2) {
+        // Internal one-shot detached helper mode: perform one bounded flush
+        // pass and exit without spawning anything else or writing stdout.
+        install_report::flush_pending_reports(fs::path(args[1]));
         return out.str();
     }
     if (command == "--fetch-screenshots" && args.size() >= 2)
@@ -2571,7 +3044,7 @@ std::string native_backend_capture(const std::vector<std::string> &args, int *rc
         const bool triggers_report =
             command == "--summary" || command == "--summary-sync-if-empty" ||
             command == "--sync";
-        if (triggers_report) trigger_install_report_flush();
+        if (triggers_report) trigger_install_report_controlled_flush();
     }
     return output;
 }
@@ -2588,6 +3061,22 @@ bool is_native_backend_invocation(int argc, char **argv)
 
 int native_backend_main(int argc, char **argv)
 {
+    if (argc > 1 && argv && argv[1] &&
+        std::string(argv[1]) == "--install-report-tick") {
+        if (argc != 2) return 2;
+        const TickHandoffResult initial = attempt_tick_handoff(true);
+        if (initial.status == TickHandoffStatus::Busy) return 0;
+        // A persistent retryable entry hand-off must not stop this tick's
+        // timer (which would be restarted immediately by the post-tick check,
+        // resetting the 1s activation on every cycle).  Leave the timer
+        // schedule untouched, keep pending for the normal 30s retry cycle and
+        // still process other already-persisted due report files.
+        const bool allow_stop = initial.status != TickHandoffStatus::Retry;
+        const int tick_rc =
+            install_report::run_install_report_tick(state_dir(), allow_stop);
+        if (allow_stop) finish_tick_handoff_after_run();
+        return tick_rc;
+    }
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
     int rc = 0;

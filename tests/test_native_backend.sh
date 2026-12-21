@@ -4,6 +4,11 @@
 
 set -eu
 
+# Isolate successful-install reporting: never let an unset environment fall
+# back to the production endpoint from this test entry point.
+M5APPSTORE_INSTALL_REPORT_URL=
+export M5APPSTORE_INSTALL_REPORT_URL
+
 project_dir=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 binary=${1:-"$project_dir/dist/M5CardputerZero-AppStore"}
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/appstore-native-test.XXXXXX")
@@ -15,7 +20,7 @@ printf 'fake deb payload\n' > "$deb"
 md5=$(md5sum "$deb" | cut -d' ' -f1)
 
 cat > "$test_root/registry.json" <<EOF
-{"apps":[{"uuid":"app-id","share_code":"demo","title":"Demo","version":"1.2.0","review_status":"approved","download":{"type":"deb","package":"demo-package","url":"https://example.invalid/demo.deb","md5":"$md5"},"app":{"applaunch":{"desktop_entry":"applications/demo.desktop","exec":"/usr/bin/demo-package"}}}]}
+{"apps":[{"uuid":"a0d1f132-016d-54f3-9a46-9eda6c93fb0a","share_code":"demo","title":"Demo","version":"1.2.0","review_status":"approved","download":{"type":"deb","package":"demo-package","url":"https://example.invalid/demo.deb","md5":"$md5"},"app":{"applaunch":{"desktop_entry":"applications/demo.desktop","exec":"/usr/bin/demo-package"}}}]}
 EOF
 
 cat > "$test_root/bin/curl" <<'EOF'
@@ -74,7 +79,7 @@ export M5APPSTORE_HTTP_TRANSPORT=curl
 sync_output=$($binary --sync)
 printf '%s\n' "$sync_output" | grep -q '^SYNC[[:space:]]1[[:space:]]0[[:space:]]0[[:space:]]1'
 summary_output=$($binary --summary)
-printf '%s\n' "$summary_output" | grep -q '^APP[[:space:]]app-id[[:space:]]Demo'
+printf '%s\n' "$summary_output" | grep -q '^APP[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]Demo'
 
 FAKE_CURL_FAIL=1 $binary --sync | grep -q '^SYNC[[:space:]]0[[:space:]]1[[:space:]]0[[:space:]]1'
 
@@ -82,16 +87,16 @@ FAKE_CURL_FAIL=1 $binary --sync | grep -q '^SYNC[[:space:]]0[[:space:]]1[[:space
 # "not installed", and the child process must be forced to LC_ALL=C.
 export FAKE_DPKG_LOCALE_LOG="$test_root/dpkg-locale.log"
 : > "$FAKE_DPKG_LOCALE_LOG"
-FAKE_DPKG_LOCALE=zh $binary --prepare-package install app-id |
+FAKE_DPKG_LOCALE=zh $binary --prepare-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a |
     grep -q '^PACKAGE_JOB[[:space:]]install'
 test "$(head -n 1 "$FAKE_DPKG_LOCALE_LOG")" = C
 rm -f "$test_root/state/pending-package.json"
 
-job=$($binary --prepare-package install app-id)
+job=$($binary --prepare-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a)
 printf '%s\n' "$job" | grep -q '^PACKAGE_JOB[[:space:]]install'
 tx=$(printf '%s\n' "$job" | awk -F '\t' '/^PACKAGE_JOB/{print $6}')
 test -n "$tx"
-if $binary --finalize-package install app-id "$tx" > "$test_root/early-finalize"; then
+if $binary --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a "$tx" > "$test_root/early-finalize"; then
     echo 'finalize unexpectedly succeeded before helper completion' >&2
     exit 1
 fi
@@ -99,13 +104,13 @@ grep -q 'helper completion was not recorded' "$test_root/early-finalize"
 
 sed -i 's/"helper_completed": false/"helper_completed": true/' "$test_root/state/pending-package.json"
 touch "$FAKE_PACKAGE_STATE"
-$binary --finalize-package install app-id "$tx" | grep -q '^PACKAGE_RESULT[[:space:]]install[[:space:]]app-id[[:space:]]demo-package[[:space:]]1.2.0'
-$binary --finalize-package install app-id "$tx" | grep -q '^PACKAGE_RESULT[[:space:]]install[[:space:]]app-id[[:space:]]demo-package[[:space:]]1.2.0'
+$binary --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a "$tx" | grep -q '^PACKAGE_RESULT[[:space:]]install[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package[[:space:]]1.2.0'
+$binary --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a "$tx" | grep -q '^PACKAGE_RESULT[[:space:]]install[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package[[:space:]]1.2.0'
 python3 - "$test_root/state/installed.json" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as source:
     installed = json.load(source)
-assert installed["app-id"]["files"] == ["/usr/bin/demo-package"]
+assert installed["a0d1f132-016d-54f3-9a46-9eda6c93fb0a"]["files"] == ["/usr/bin/demo-package"]
 PY
 
 echo 'native backend integration tests passed'

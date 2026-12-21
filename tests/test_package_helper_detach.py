@@ -158,6 +158,7 @@ printf 'installed\\n' > "$FAKE_STATE"
 """,
         )
         env = dict(os.environ)
+        env["M5APPSTORE_INSTALL_REPORT_URL"] = ""
         env.update(
             {
                 "PATH": bindir + ":" + env.get("PATH", "/usr/bin:/bin"),
@@ -181,7 +182,7 @@ printf 'installed\\n' > "$FAKE_STATE"
                 "schema_version": 2,
                 "transaction_id": transaction,
                 "action": "install",
-                "app_id": "app-id",
+                "app_id": "a0d1f132-016d-54f3-9a46-9eda6c93fb0a",
                 "package": "demo-package",
                 "previously_installed": False,
                 "previous_version": "",
@@ -190,7 +191,7 @@ printf 'installed\\n' > "$FAKE_STATE"
                 "expected_md5": md5,
                 "helper_completed": False,
                 "app_snapshot": {
-                    "uuid": "app-id",
+                    "uuid": "a0d1f132-016d-54f3-9a46-9eda6c93fb0a",
                     "share_code": "demo",
                     "title": "Demo",
                     "version": "1.2.0",

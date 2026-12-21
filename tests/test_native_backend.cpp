@@ -74,16 +74,16 @@ static std::string tx(const Result &r) {
     return "";
 }
 static json app(const std::string &id, const std::string &review) {
-    json result={{"uuid",id},{"share_code",id=="app-id"?"demo":"blocked"},{"title",id=="app-id"?"Demo":"Blocked"},
-      {"version","1.2.0"},{"review_status",review},{"featured",id=="app-id"},{"categories",{"Utilities","Tools"}},
+    json result={{"uuid",id},{"share_code",id=="a0d1f132-016d-54f3-9a46-9eda6c93fb0a"?"demo":"blocked"},{"title",id=="a0d1f132-016d-54f3-9a46-9eda6c93fb0a"?"Demo":"Blocked"},
+      {"version","1.2.0"},{"review_status",review},{"featured",id=="a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"categories",{"Utilities","Tools"}},
       {"i18n",{{"en",{{"title","Demo Local"},{"summary","Localized summary"}}},{"zh-CN",{{"title","演示"},{"summary","本地化摘要"}}}}},
       {"source",{{"repository","https://example.invalid/source"}}},
       {"description","Full detailed description"},
       {"icon","https://assets.invalid/"+id+".png"},
       {"app",{{"dependencies",{"lib-one","lib-two"}},{"applaunch",{{"desktop_entry","applications/demo.desktop"},{"exec","/usr/bin/demo-package"}}}}},
-      {"permissions",{{"network",true},{"camera",id=="app-id"},{"microphone",false}}},
+      {"permissions",{{"network",true},{"camera",id=="a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"microphone",false}}},
       {"download",{{"type","deb"},{"package","demo-package"},{"url","https://example.invalid/demo.deb"},{"md5",getenv("FAKE_MD5")},{"size","42K"}}}};
-    result["author"] = id == "app-id"
+    result["author"] = id == "a0d1f132-016d-54f3-9a46-9eda6c93fb0a"
         ? json{{"display_name", "Tester"}, {"github", "ignored-user"}}
         : json{{"github", "fallback-user"}, {"name", "ignored-name"}};
     return result;
@@ -92,7 +92,7 @@ static void fixture() {
     fs::create_directories(root/"bin"); fs::create_directories(root/"state"); fs::create_directories(root/"cache"); fs::create_directories(root/"root/applications");
     text(root/"demo.deb", "fake deb payload\n");
     std::string cmd="md5sum '"+(root/"demo.deb").string()+"'"; FILE *p=popen(cmd.c_str(),"r"); char md5[40]={}; CHECK(fgets(md5,sizeof(md5),p)); pclose(p); md5[32]=0; setenv("FAKE_MD5",md5,1);
-    save(root/"registry.json", {{"apps",{app("app-id","approved"),app("blocked-id","pending")}}});
+    save(root/"registry.json", {{"apps",{app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved"),app("7b3f9c2e-5a14-4d8b-9e61-0c4a2f8d7b13","pending")}}});
     text(root/"bin/curl", R"(#!/bin/sh
 set -eu; out=; url=
 while [ $# -gt 0 ]; do case "$1" in -o) out=$2;shift 2;; -A|--connect-timeout|--max-time|-C) shift 2;; -*) shift;; *) url=$1;shift;; esac; done
@@ -137,6 +137,7 @@ case "$3" in Package) echo "${FAKE_DEB_PACKAGE:-demo-package}";; Version) echo "
     setenv("M5APPSTORE_STATE_DIR",(root/"state").c_str(),1); setenv("M5APPSTORE_CACHE_DIR",(root/"cache").c_str(),1);
     setenv("M5APPSTORE_APP_ROOT",(root/"root").c_str(),1); setenv("M5APPSTORE_HTTP_TRANSPORT","curl",1);
     setenv("M5APPSTORE_LOCALE","en",1);
+    setenv("M5APPSTORE_INSTALL_REPORT_URL","",1);
     setenv("TZ","Asia/Tokyo",1);
 }
 static void registry_cases() {
@@ -147,8 +148,8 @@ static void registry_cases() {
     Result sum=call({"--summary"}); CHECK(has(sum,"META\t1\t2 apps/1 registries"));
     CHECK(has(sum,"CAT\tAll\nCAT\tInstalled\nCAT\tUtilities\nCAT\tTools\n"));
     CHECK(!has(sum,"CAT\tRecommended\n"));
-    CHECK(has(sum,"APP\tapp-id\tDemo Local\t1.2.0\tUtilities\t0\t1\t"));
-    CHECK(has(sum,"APP\tblocked-id\tDemo Local\t1.2.0\tUtilities\t0\t0\t"));
+    CHECK(has(sum,"APP\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tDemo Local\t1.2.0\tUtilities\t0\t1\t"));
+    CHECK(has(sum,"APP\t7b3f9c2e-5a14-4d8b-9e61-0c4a2f8d7b13\tDemo Local\t1.2.0\tUtilities\t0\t0\t"));
     CHECK(has(sum,"\tapproved\t1\t")); CHECK(has(sum,"\tpending\t0\t"));
     CHECK(has(sum,"\tTester\thttps://example.invalid/source\t"));
     CHECK(has(sum,"Localized summary\\nFull detailed description"));
@@ -175,14 +176,14 @@ static void registry_cases() {
     CHECK(has(call({"--sync"}),"SYNC\t1\t0\t0\t2\tCatalog synced"));
     unsetenv("FAKE_ASSET_FAIL");
     CHECK(has(call({"--sync"}),"SYNC\t1\t0\t0\t2"));
-    setenv("M5APPSTORE_LOCALE","zh_CN.UTF-8",1); CHECK(has(call({"--summary"}),"APP\tapp-id\t演示")); setenv("M5APPSTORE_LOCALE","en",1);
+    setenv("M5APPSTORE_LOCALE","zh_CN.UTF-8",1); CHECK(has(call({"--summary"}),"APP\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\t演示")); setenv("M5APPSTORE_LOCALE","en",1);
     Result author_summary=call({"--summary"});
     CHECK(has(author_summary,"\tTester\t"));
     CHECK(has(author_summary,"\tfallback-user\t"));
     CHECK(!has(author_summary,"\tignored-user\t"));
     CHECK(!has(author_summary,"\tignored-name\t"));
     json registry_with_repo_author = load(root/"registry.json");
-    json repo_author_app = app("repo-author-id", "approved");
+    json repo_author_app = app("c4e8a1d7-3f62-4b90-8a5e-6d2c9f1b4e73", "approved");
     repo_author_app["author"] = json::object();
     repo_author_app.erase("source");
     repo_author_app["source_repo"] = "https://github.com/repo-owner/example";
@@ -252,7 +253,7 @@ static void source_selection_cases() {
         CHECK(call({"--replace-registry-config",legacy.dump()}).rc==0); selected("auto","default");
     }
     CHECK(call({"--replace-registry-config","[]"}).rc!=0);
-    json cn_app=app("cn-only","approved"); cn_app["icon"]="";
+    json cn_app=app("9f2d6c8a-1e47-4a53-b8c0-7d3e1a9f5c24","approved"); cn_app["icon"]="";
     save(root/"cn-registry.json",{{"apps",{cn_app}}});
     setenv("FAKE_CN_REGISTRY",(root/"cn-registry.json").c_str(),1);
     CHECK(call({"--set-region","auto"}).rc==0);
@@ -262,7 +263,7 @@ static void source_selection_cases() {
     setenv("FAKE_DEFAULT_OUTCOME","fail",1);
     CHECK(has(sync(),"SYNC\t1\t0\t0\t1"));
     CHECK((catalog_requests()==std::vector<std::string>{github,oss})); selected("auto","CN");
-    Result summary=call({"--summary"}); CHECK(has(summary,"APP\tcn-only") && !has(summary,"APP\tapp-id"));
+    Result summary=call({"--summary"}); CHECK(has(summary,"APP\t9f2d6c8a-1e47-4a53-b8c0-7d3e1a9f5c24") && !has(summary,"APP\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a"));
     setenv("FAKE_CN_OUTCOME","fail",1);
     Result offline=sync(); CHECK(offline.rc!=0 && has(offline,"SYNC\t0\t1\t0\t1\tNo registry could be reached"));
     CHECK((catalog_requests()==std::vector<std::string>{github,oss})); selected("auto","CN");
@@ -372,7 +373,7 @@ static void concurrent_sync_cases() {
     sync.join();
     CHECK(result.rc!=0 && has(result,"Sync cancelled"));
     CHECK(has(call({"--registry-config"}),"CONFIG\tauto\tCN\t1"));
-    CHECK(has(call({"--summary"}),"APP\tapp-id"));
+    CHECK(has(call({"--summary"}),"APP\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a"));
     CHECK(has(call({"--registries"}),"aliyuncs.com/packages/cn/registry.json\tcached\t2"));
     unsetenv("FAKE_ASSET_SLEEP");
     CHECK(call({"--sync"}).rc==0);
@@ -394,7 +395,7 @@ static void optional_metadata_cases() {
                 record["url"]=cached["url"]; save(entry.path(),record); break;
             }
         }
-        Result summary=call({"--summary"}); CHECK(summary.rc==0 && has(summary,"APP\tapp-id"));
+        Result summary=call({"--summary"}); CHECK(summary.rc==0 && has(summary,"APP\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a"));
     }
     save(root/"registry.json",index);
     CHECK(call({"--sync"}).rc==0);
@@ -463,7 +464,7 @@ static void region_detection_cases() {
     CHECK(call({"--sync"}).rc==0);
 }
 static void plan_cases() {
-    Result p=call({"--plan","demo"}); CHECK(p.rc==0&&has(p,"PLAN\tapp-id\tDemo Local\t1.2.0\t42K")); CHECK(has(p,"lib-one,lib-two"));
+    Result p=call({"--plan","demo"}); CHECK(p.rc==0&&has(p,"PLAN\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tDemo Local\t1.2.0\t42K")); CHECK(has(p,"lib-one,lib-two"));
     CHECK(call({"--plan","blocked"}).rc!=0); CHECK(call({"--plan","missing"}).rc!=0);
 }
 static void package_stream_cases() {
@@ -556,18 +557,18 @@ static void package_stream_cases() {
 }
 static void complete(const fs::path &p) { json v=load(p);v["helper_completed"]=true;save(p,v); }
 static json pending_job(const std::string &id, bool previously_installed=false, const std::string &previous_version="") {
-    return {{"schema_version",2},{"transaction_id",id},{"action","install"},{"app_id","app-id"},
+    return {{"schema_version",2},{"transaction_id",id},{"action","install"},{"app_id","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},
       {"package","demo-package"},{"previously_installed",previously_installed},{"previous_version",previous_version},
       {"expected_package_version","1.2.0"},{"deb_path",(root/"cache/downloads/cached-demo.deb").string()},
-      {"helper_completed",false},{"app_snapshot",app("app-id","approved")}};
+      {"helper_completed",false},{"app_snapshot",app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved")}};
 }
 static void package_cases() {
     fs::path pending=root/"state/pending-package.json", installed=root/"state/installed.json";
     setenv("FAKE_DPKG_MODE","absent",1); Result prep=call({"--prepare-package","install","demo"}); std::string id=tx(prep);
     CHECK(prep.rc==0&&!id.empty()&&fs::exists(pending)); json j=load(pending); CHECK(j["previously_installed"]==false&&j["expected_package_version"]=="1.2.0");
-    CHECK(call({"--repair-package-transaction","blocked-id"}).rc!=0&&fs::exists(pending));
-    Result repaired=call({"--repair-package-transaction","app-id"});
-    CHECK(repaired.rc==0&&has(repaired,"PACKAGE_REPAIRED\tapp-id")&&!fs::exists(pending));
+    CHECK(call({"--repair-package-transaction","7b3f9c2e-5a14-4d8b-9e61-0c4a2f8d7b13"}).rc!=0&&fs::exists(pending));
+    Result repaired=call({"--repair-package-transaction","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"});
+    CHECK(repaired.rc==0&&has(repaired,"PACKAGE_REPAIRED\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a")&&!fs::exists(pending));
     // Regression: dpkg-query exits 1 with a Chinese diagnostic under zh_CN.
     // The backend must treat rc==1 as "not installed" without reading the text,
     // and the child process must run with LC_ALL=C.
@@ -586,9 +587,9 @@ static void package_cases() {
     save(pending, pending_job("conflict"));
     setenv("FAKE_DPKG_MODE","installed",1); setenv("FAKE_VERSION","9.9.0",1);
     Result conflict=call({"--prepare-package","install","blocked"});
-    CHECK(conflict.rc!=0&&has(conflict,"PENDING_CONFLICT\tapp-id\tinstall\tdemo-package"));
-    repaired=call({"--repair-package-transaction","app-id"});
-    CHECK(repaired.rc==0&&has(repaired,"PACKAGE_REPAIR_READY\tapp-id\tdemo-package")&&fs::exists(pending));
+    CHECK(conflict.rc!=0&&has(conflict,"PENDING_CONFLICT\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tinstall\tdemo-package"));
+    repaired=call({"--repair-package-transaction","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"});
+    CHECK(repaired.rc==0&&has(repaired,"PACKAGE_REPAIR_READY\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tdemo-package")&&fs::exists(pending));
     CHECK(!load(pending).value("helper_completed",true));
     Result recovered_retry=call({"--prepare-package","install","demo"});
     CHECK(recovered_retry.rc==0&&tx(recovered_retry)=="conflict"&&
@@ -599,10 +600,10 @@ static void package_cases() {
     Result retry=call({"--prepare-package","install","demo"}); CHECK(retry.rc==0&&tx(retry)==id);
     CHECK(call({"--finalize-package","install","demo","wrong"}).rc!=0);
     CHECK(call({"--finalize-package","install","demo",id}).rc!=0&&fs::exists(pending)); complete(pending);
-    setenv("FAKE_DPKG_MODE","installed",1); Result done=call({"--finalize-package","install","demo",id}); CHECK(done.rc==0&&has(done,"PACKAGE_RESULT\tinstall\tapp-id\tdemo-package\t1.2.0"));
-    CHECK(!fs::exists(pending)&&load(installed)["app-id"]["files"].size()==2); CHECK(call({"--finalize-package","install","demo",id}).rc==0);
+    setenv("FAKE_DPKG_MODE","installed",1); Result done=call({"--finalize-package","install","demo",id}); CHECK(done.rc==0&&has(done,"PACKAGE_RESULT\tinstall\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tdemo-package\t1.2.0"));
+    CHECK(!fs::exists(pending)&&load(installed)["a0d1f132-016d-54f3-9a46-9eda6c93fb0a"]["files"].size()==2); CHECK(call({"--finalize-package","install","demo",id}).rc==0);
     Result un=call({"--prepare-package","uninstall","demo"}); std::string uid=tx(un); CHECK(un.rc==0&&!uid.empty()); complete(pending);setenv("FAKE_DPKG_MODE","absent",1);
-    CHECK(call({"--finalize-package","uninstall","demo",uid}).rc==0); CHECK(!load(installed).contains("app-id")); CHECK(call({"--finalize-package","uninstall","demo",uid}).rc==0);
+    CHECK(call({"--finalize-package","uninstall","demo",uid}).rc==0); CHECK(!load(installed).contains("a0d1f132-016d-54f3-9a46-9eda6c93fb0a")); CHECK(call({"--finalize-package","uninstall","demo",uid}).rc==0);
     fs::copy_file(root/"demo.deb",root/"cache/downloads/cached-demo.deb",fs::copy_options::overwrite_existing);
     save(pending,pending_job("idle"));
     CHECK(call({"--summary"}).rc==0&&fs::exists(pending));
@@ -617,13 +618,13 @@ static void package_cases() {
     CHECK(call({"--summary"}).rc==0&&fs::exists(pending)); fs::remove(pending);
     save(pending,pending_job("unknown-status")); setenv("FAKE_STATUS","xx ",1);
     CHECK(call({"--summary"}).rc==0&&fs::exists(pending)); fs::remove(pending); unsetenv("FAKE_STATUS");
-    save(pending,{{"schema_version",2},{"transaction_id","applied"},{"action","install"},{"app_id","app-id"},{"package","demo-package"},{"previously_installed",false},{"previous_version",""},{"expected_package_version","1.2.0"},{"helper_completed",false},{"app_snapshot",app("app-id","approved")}});
-    setenv("FAKE_DPKG_MODE","installed",1); CHECK(call({"--summary"}).rc==0&&!fs::exists(pending)&&load(installed).contains("app-id"));
-    save(pending,{{"schema_version",2},{"transaction_id","applied-uninstall"},{"action","uninstall"},{"app_id","app-id"},{"package","demo-package"},{"previously_installed",true},{"previous_version","1.2.0"},{"helper_completed",false},{"app_snapshot",app("app-id","approved")}});
-    setenv("FAKE_DPKG_MODE","absent",1); CHECK(call({"--summary"}).rc==0&&!fs::exists(pending)&&!load(installed).contains("app-id"));
-    save(pending,{{"schema_version",2},{"transaction_id","partial-uninstall"},{"action","uninstall"},{"app_id","app-id"},{"package","demo-package"},{"previously_installed",true},{"previous_version","1.2.0"},{"helper_completed",false},{"app_snapshot",app("app-id","approved")}});
+    save(pending,{{"schema_version",2},{"transaction_id","applied"},{"action","install"},{"app_id","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"package","demo-package"},{"previously_installed",false},{"previous_version",""},{"expected_package_version","1.2.0"},{"helper_completed",false},{"app_snapshot",app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved")}});
+    setenv("FAKE_DPKG_MODE","installed",1); CHECK(call({"--summary"}).rc==0&&!fs::exists(pending)&&load(installed).contains("a0d1f132-016d-54f3-9a46-9eda6c93fb0a"));
+    save(pending,{{"schema_version",2},{"transaction_id","applied-uninstall"},{"action","uninstall"},{"app_id","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"package","demo-package"},{"previously_installed",true},{"previous_version","1.2.0"},{"helper_completed",false},{"app_snapshot",app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved")}});
+    setenv("FAKE_DPKG_MODE","absent",1); CHECK(call({"--summary"}).rc==0&&!fs::exists(pending)&&!load(installed).contains("a0d1f132-016d-54f3-9a46-9eda6c93fb0a"));
+    save(pending,{{"schema_version",2},{"transaction_id","partial-uninstall"},{"action","uninstall"},{"app_id","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"package","demo-package"},{"previously_installed",true},{"previous_version","1.2.0"},{"helper_completed",false},{"app_snapshot",app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved")}});
     setenv("FAKE_DPKG_MODE","error",1); Result partial_summary=call({"--summary"});
-    CHECK(partial_summary.rc==0&&has(partial_summary,"APP\tapp-id\tDemo Local\t1.2.0\tUtilities\t1"));
+    CHECK(partial_summary.rc==0&&has(partial_summary,"APP\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tDemo Local\t1.2.0\tUtilities\t1"));
     CHECK(has(partial_summary,"WARN\tInterrupted uninstall pending"));
     Result retry_uninstall=call({"--prepare-package","uninstall","demo"});
     CHECK(retry_uninstall.rc==0&&tx(retry_uninstall)=="partial-uninstall"); fs::remove(pending);
@@ -637,7 +638,7 @@ static void package_cases() {
     CHECK(call({"--prepare-package","upgrade","demo"}).rc!=0);
     setenv("FAKE_DPKG_MODE","installed",1);
     CHECK(call({"--prepare-package","install","demo"}).rc!=0);
-    save(pending,{{"schema_version",2},{"transaction_id","badver"},{"action","upgrade"},{"app_id","app-id"},{"package","demo-package"},{"previously_installed",true},{"previous_version","1.1.0"},{"expected_package_version","1.2.0"},{"helper_completed",true},{"app_snapshot",app("app-id","approved")}});
+    save(pending,{{"schema_version",2},{"transaction_id","badver"},{"action","upgrade"},{"app_id","a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"package","demo-package"},{"previously_installed",true},{"previous_version","1.1.0"},{"expected_package_version","1.2.0"},{"helper_completed",true},{"app_snapshot",app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved")}});
     setenv("FAKE_VERSION","1.1.0",1); CHECK(call({"--finalize-package","upgrade","demo","badver"}).rc!=0&&fs::exists(pending));
     CHECK(call({"--summary"}).rc==0&&!load(pending).value("helper_completed",true));
     CHECK(load(pending).value("recovery_reason","")=="package state changed before finalization");
@@ -654,7 +655,7 @@ static void package_cases() {
     close(ready[1]); char marker=0; CHECK(read(ready[0],&marker,1)==1); close(ready[0]);
     setenv("M5APPSTORE_LOCK_TIMEOUT","1",1); Result busy=call({"--prepare-package","install","demo"});
     CHECK(busy.rc!=0&&has(busy,"package transaction is still busy"));
-    CHECK(has(busy,"PENDING_BUSY\tapp-id\tinstall\tdemo-package"));
+    CHECK(has(busy,"PENDING_BUSY\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tinstall\tdemo-package"));
     CHECK(has(busy,"ERROR\tpackage transaction is still busy"));
     // While the background helper owns the lock, opening the Store (--summary)
     // must not wait for the lock: reconciliation is best-effort.

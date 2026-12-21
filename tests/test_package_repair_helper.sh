@@ -4,6 +4,9 @@
 
 set -eu
 
+M5APPSTORE_INSTALL_REPORT_URL=
+export M5APPSTORE_INSTALL_REPORT_URL
+
 if [ "$(id -u)" -ne 0 ]; then
     echo "package repair helper tests skipped: root is required"
     exit 0
@@ -105,7 +108,7 @@ make_pending()
   "schema_version": 2,
   "transaction_id": "$case_tx",
   "action": "install",
-  "app_id": "app-id",
+  "app_id": "a0d1f132-016d-54f3-9a46-9eda6c93fb0a",
   "package": "demo-package",
   "previously_installed": false,
   "previous_version": "",
@@ -113,7 +116,7 @@ make_pending()
   "helper_completed": false,
   "repair_requested": true,
   "app_snapshot": {
-    "uuid": "app-id",
+    "uuid": "a0d1f132-016d-54f3-9a46-9eda6c93fb0a",
     "share_code": "demo",
     "title": "Demo",
     "version": "1.2.0",
@@ -134,8 +137,8 @@ run_helper()
 make_pending configure-success
 export FAKE_REPAIR_MODE=configure
 run_helper configure-success | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
-"$binary" --finalize-package install app-id configure-success |
-    grep -q '^PACKAGE_RESULT[[:space:]]install[[:space:]]app-id[[:space:]]demo-package[[:space:]]1.2.0'
+"$binary" --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a configure-success |
+    grep -q '^PACKAGE_RESULT[[:space:]]install[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package[[:space:]]1.2.0'
 test ! -e "$M5APPSTORE_STATE_DIR/pending-package.json"
 
 make_pending restore-previous
@@ -155,8 +158,8 @@ with open(path, "w", encoding="utf-8") as output:
     json.dump(pending, output)
 PY
 run_helper restore-previous | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
-"$binary" --finalize-package upgrade app-id restore-previous |
-    grep -q '^PACKAGE_RESULT[[:space:]]repair-restored[[:space:]]app-id[[:space:]]demo-package[[:space:]]1.1.0'
+"$binary" --finalize-package upgrade a0d1f132-016d-54f3-9a46-9eda6c93fb0a restore-previous |
+    grep -q '^PACKAGE_RESULT[[:space:]]repair-restored[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package[[:space:]]1.1.0'
 test ! -e "$M5APPSTORE_STATE_DIR/pending-package.json"
 
 make_pending resume-after-restore
@@ -175,15 +178,15 @@ with open(path, "w", encoding="utf-8") as output:
 PY
 run_helper resume-after-restore | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
 test "$(cat "$FAKE_DPKG_LOG")" = "--triggers-only --pending"
-"$binary" --finalize-package upgrade app-id resume-after-restore |
-    grep -q '^PACKAGE_RESULT[[:space:]]repair-restored[[:space:]]app-id[[:space:]]demo-package[[:space:]]1.1.0'
+"$binary" --finalize-package upgrade a0d1f132-016d-54f3-9a46-9eda6c93fb0a resume-after-restore |
+    grep -q '^PACKAGE_RESULT[[:space:]]repair-restored[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package[[:space:]]1.1.0'
 test ! -e "$M5APPSTORE_STATE_DIR/pending-package.json"
 
 make_pending rollback-success
 export FAKE_REPAIR_MODE=rollback
 run_helper rollback-success | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
-"$binary" --finalize-package install app-id rollback-success |
-    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]app-id[[:space:]]demo-package'
+"$binary" --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a rollback-success |
+    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package'
 test ! -e "$M5APPSTORE_STATE_DIR/pending-package.json"
 
 make_pending timeout-rollback
@@ -192,8 +195,8 @@ started=$(date +%s)
 run_helper timeout-rollback | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
 elapsed=$(($(date +%s) - started))
 [ "$elapsed" -lt 8 ]
-"$binary" --finalize-package install app-id timeout-rollback |
-    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]app-id[[:space:]]demo-package'
+"$binary" --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a timeout-rollback |
+    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package'
 
 make_pending force-remove
 export FAKE_REPAIR_MODE=force
@@ -202,8 +205,8 @@ chmod 755 "$M5APPSTORE_DPKG_INFO_DIR/demo-package.postinst"
 run_helper force-remove | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
 test ! -e "$M5APPSTORE_DPKG_INFO_DIR/demo-package.postinst"
 test -z "$(find "$M5APPSTORE_REPAIR_BACKUP_DIR" -mindepth 1 -print -quit)"
-"$binary" --finalize-package install app-id force-remove |
-    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]app-id[[:space:]]demo-package'
+"$binary" --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a force-remove |
+    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package'
 
 make_pending resume-after-reboot
 export FAKE_REPAIR_MODE=force
@@ -221,8 +224,8 @@ with open(path, "w", encoding="utf-8") as output:
     json.dump(pending, output)
 PY
 run_helper resume-after-reboot | grep -q '^PACKAGE_HELPER[[:space:]]repair[[:space:]]demo-package'
-"$binary" --finalize-package install app-id resume-after-reboot |
-    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]app-id[[:space:]]demo-package'
+"$binary" --finalize-package install a0d1f132-016d-54f3-9a46-9eda6c93fb0a resume-after-reboot |
+    grep -q '^PACKAGE_RESULT[[:space:]]repair-rollback[[:space:]]a0d1f132-016d-54f3-9a46-9eda6c93fb0a[[:space:]]demo-package'
 test ! -e "$resume_dir"
 
 echo "package repair helper tests passed"

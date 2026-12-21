@@ -3,12 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 set -eu
-unset M5APPSTORE_INSTALL_REPORT_URL
+export M5APPSTORE_INSTALL_REPORT_URL=
 unset M5APPSTORE_INSTALL_REPORT_CA_BUNDLE
 unset M5APPSTORE_INSTALL_REPORT_TIMEOUT
 unset M5APPSTORE_INSTALL_REPORT_SERIAL_FILE
-unset M5APPSTORE_INSTALL_REPORT_BACKOFF_BASE_SECONDS
-unset M5APPSTORE_INSTALL_REPORT_BACKOFF_MAX_SECONDS
+unset M5APPSTORE_INSTALL_REPORT_TEST_SYSTEMCTL
 build_dir="${TMPDIR:-/tmp}/appstore-tests"
 ext_components_path="${CARDPUTERZERO_EXT_COMPONENTS_PATH:-$(dirname "$0")/../../../ext_components}"
 mkdir -p "$build_dir"
@@ -343,12 +342,17 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
     -I"$sdk_root/github_source/eventpp/include" \
     -isystem "$sdk_root/components/utilities/include" \
     "$(dirname "$0")/../main/interface/appstore_client.cpp"
+install_report_wrap_flags=""
+if [ -n "$install_report_test_flags" ]; then
+    install_report_wrap_flags="-Wl,--wrap=curl_easy_init -Wl,--wrap=curl_easy_cleanup -Wl,--wrap=curl_slist_append -Wl,--wrap=curl_slist_free_all -Wl,--wrap=curl_easy_setopt -Wl,--wrap=curl_multi_init -Wl,--wrap=curl_multi_cleanup -Wl,--wrap=curl_multi_add_handle -Wl,--wrap=curl_multi_perform -Wl,--wrap=curl_multi_poll"
+fi
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$(dirname "$0")/../main/backend" \
     -isystem "$sdk_root/components/utilities/include" \
     "$(dirname "$0")/test_install_report.cpp" \
     "$(dirname "$0")/../main/backend/appstore_install_report.cpp" \
     $install_report_test_flags \
+    $install_report_wrap_flags \
     -lcrypto -o "$build_dir/test_install_report"
 "$build_dir/test_install_report"
 if [ -n "$install_report_test_flags" ]; then
@@ -388,6 +392,7 @@ else
     else
         python3 "$(dirname "$0")/test_install_report_e2e.py" "$native_binary"
     fi
+    python3 "$(dirname "$0")/test_install_report_handoff.py" "$native_binary"
     "$(dirname "$0")/test_package_repair_helper.sh" "$native_binary"
     "$(dirname "$0")/test_package_helper_detach.py" "$native_binary"
 fi
