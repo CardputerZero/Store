@@ -3,6 +3,12 @@
 # SPDX-License-Identifier: MIT
 
 set -eu
+unset M5APPSTORE_INSTALL_REPORT_URL
+unset M5APPSTORE_INSTALL_REPORT_CA_BUNDLE
+unset M5APPSTORE_INSTALL_REPORT_TIMEOUT
+unset M5APPSTORE_INSTALL_REPORT_SERIAL_FILE
+unset M5APPSTORE_INSTALL_REPORT_BACKOFF_BASE_SECONDS
+unset M5APPSTORE_INSTALL_REPORT_BACKOFF_MAX_SECONDS
 build_dir="${TMPDIR:-/tmp}/appstore-tests"
 ext_components_path="${CARDPUTERZERO_EXT_COMPONENTS_PATH:-$(dirname "$0")/../../../ext_components}"
 mkdir -p "$build_dir"
@@ -283,6 +289,7 @@ elif [ -f /usr/include/curl/curl.h ]; then
     curl_header_dir=/usr/include/curl
 fi
 curl_link_flags=""
+install_report_test_flags=""
 if [ -n "$curl_header_dir" ]; then
     for lib_dir in "/usr/lib/$(uname -m)-linux-gnu" /usr/lib64 /usr/lib /usr/local/lib; do
         if [ -f "$lib_dir/libcurl.so" ]; then
@@ -307,6 +314,13 @@ if [ -n "$curl_header_dir" ] && [ -n "$curl_link_flags" ]; then
         $curl_link_flags \
         -o "$build_dir/test_curl_multi"
     "$build_dir/test_curl_multi"
+    ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
+        -DAPPSTORE_USE_LIBCURL=1 \
+        -I"$curl_include_root" \
+        -I"$(dirname "$0")/../main/backend" \
+        -isystem "${CARDPUTERZERO_SDK_PATH:-$(dirname "$0")/../../../SDK}/components/utilities/include" \
+        "$(dirname "$0")/../main/backend/appstore_install_report.cpp"
+    install_report_test_flags="-DAPPSTORE_USE_LIBCURL=1 -I$curl_include_root $curl_link_flags"
 else
     echo "curl multi worker tests skipped: libcurl headers/library not found"
 fi
@@ -329,6 +343,31 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
     -I"$sdk_root/github_source/eventpp/include" \
     -isystem "$sdk_root/components/utilities/include" \
     "$(dirname "$0")/../main/interface/appstore_client.cpp"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$(dirname "$0")/../main/backend" \
+    -isystem "$sdk_root/components/utilities/include" \
+    "$(dirname "$0")/test_install_report.cpp" \
+    "$(dirname "$0")/../main/backend/appstore_install_report.cpp" \
+    $install_report_test_flags \
+    -lcrypto -o "$build_dir/test_install_report"
+"$build_dir/test_install_report"
+if [ -n "$install_report_test_flags" ]; then
+    ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -pthread -DAPPSTORE_USE_LIBCURL=1 \
+        -I"$curl_include_root" \
+        -I"$(dirname "$0")/../main/backend" -I"$(dirname "$0")/../main/interface" \
+        -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/ui" \
+        -I"$ext_components_path/cp0_lvgl/include" \
+        -I"$sdk_root/github_source/eventpp/include" \
+        -isystem "$sdk_root/components/utilities/include" \
+        "$(dirname "$0")/test_native_ui_async.cpp" \
+        "$(dirname "$0")/../main/backend/appstore_native.cpp" \
+        "$(dirname "$0")/../main/backend/appstore_install_report.cpp" \
+        "$(dirname "$0")/../main/backend/appstore_curl_multi.cpp" \
+        $curl_link_flags -lcrypto -o "$build_dir/test_native_ui_async"
+    "$build_dir/test_native_ui_async"
+else
+    echo "native UI async report tests skipped: libcurl headers/library not found"
+fi
 native_binary="$(dirname "$0")/../dist/M5CardputerZero-AppStore"
 native_arch=""
 if [ -f "$native_binary" ]; then
@@ -343,6 +382,12 @@ if [ "$(uname -s)" != "Linux" ] || { [ -n "$native_arch" ] && [ "$native_arch" !
 else
     "$build_dir/test_native_backend" "$native_binary"
     "$(dirname "$0")/test_native_backend.sh"
+    if [ -n "$install_report_test_flags" ] && [ -x "$build_dir/test_native_ui_async" ]; then
+        APPSTORE_UI_TEST_HARNESS="$build_dir/test_native_ui_async" \
+            python3 "$(dirname "$0")/test_install_report_e2e.py" "$native_binary"
+    else
+        python3 "$(dirname "$0")/test_install_report_e2e.py" "$native_binary"
+    fi
     "$(dirname "$0")/test_package_repair_helper.sh" "$native_binary"
     "$(dirname "$0")/test_package_helper_detach.py" "$native_binary"
 fi

@@ -20,6 +20,7 @@ void init_appstore_backend_bridge()
 {
     static std::once_flag once;
     std::call_once(once, []() {
+        appstore::native_backend_set_ui_context(true);
         appstore_signal_backend_api.append(
             [](std::list<std::string> arguments,
                std::function<void(int, std::string)> callback) {

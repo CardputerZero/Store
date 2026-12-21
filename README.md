@@ -20,6 +20,12 @@ Useful backend environment variables:
 M5APPSTORE_STATE_DIR=/root/.local/share/cardputerzero-appstore
 M5APPSTORE_APP_ROOT=/usr/share/APPLaunch
 M5APPSTORE_PACKAGE_TIMEOUT=3600   # seconds, 1..7200; slow dependency downloads
+M5APPSTORE_INSTALL_REPORT_URL=    # explicit HTTPS endpoint/origin; unset disables reporting
+M5APPSTORE_INSTALL_REPORT_CA_BUNDLE= # optional CA bundle path; TLS verification stays enabled
+M5APPSTORE_INSTALL_REPORT_TIMEOUT=5  # seconds, 1..30, bounded report request timeout
+M5APPSTORE_INSTALL_REPORT_SERIAL_FILE= # test-only serial injection file; no /proc read
+M5APPSTORE_INSTALL_REPORT_BACKOFF_BASE_SECONDS=30  # retry backoff base; tests may lower it
+M5APPSTORE_INSTALL_REPORT_BACKOFF_MAX_SECONDS=3600 # retry backoff cap
 ```
 
 AppStore always runs `dpkg`/`apt` with the C locale (`LC_ALL=C`), even when the
@@ -126,6 +132,132 @@ transaction lock) and refreshes the full summary once the helper exits. An inter
 provably left the installed package state unchanged is cleared so it cannot
 block later operations. A transaction remains pending when its outcome cannot be
 determined; its diagnostic is reported again on the next reconciliation.
+
+## Successful-install reporting (device side)
+
+Requirements, request contract, statistics rules and the acceptance checklist
+are maintained in [docs/installation-report-v1.md](docs/installation-report-v1.md).
+This section only summarizes the device configuration and implementation
+behavior; the final server contract rules stay tentative until the formal
+endpoint rules are confirmed.
+
+Configuration and defaults:
+
+* `M5APPSTORE_INSTALL_REPORT_URL` is the only way to enable reporting. It accepts
+  `https://host[:port]` or `https://host[:port]/v1/installations`; when unset or
+  invalid, no network reporting happens and the device identifier is not read
+  or derived. There is no default production server.
+* `M5APPSTORE_INSTALL_REPORT_CA_BUNDLE` optionally selects a CA bundle for
+  private/test certificates. Certificate and hostname verification always stay
+  enabled, redirects are never followed, and no TLS-bypass path exists.
+* `M5APPSTORE_INSTALL_REPORT_TIMEOUT` bounds one request (1..30 seconds, default
+  5). `M5APPSTORE_INSTALL_REPORT_BACKOFF_BASE_SECONDS` (default 30) and
+  `M5APPSTORE_INSTALL_REPORT_BACKOFF_MAX_SECONDS` (default 3600) control
+  exponential retry backoff; tests may lower them to avoid long waits.
+* `M5APPSTORE_INSTALL_REPORT_SERIAL_FILE` is the test-only serial injection
+  override: when set, only that file is read and `/proc` is not accessed.
+
+Device behavior:
+
+* Only the verified success path of `finalize_package` (after recording the
+  install, outside the transaction lock) triggers reporting, covering
+  install/reinstall/upgrade and startup reconciliation; failure, uninstall,
+  rollback, restored old version, duplicate finalize and browsing do not
+  trigger a send or delete existing pending items. `--summary` and `--sync`
+  still trigger backfill. The package name must come from and match the
+  successful transaction's `app_snapshot.download.package` and pass strict
+  Debian name validation.
+* Device serial derivation and hashing follow the tentative section 3 rule in
+  the linked document: trim whitespace/NUL, lower-case, keep leading zeroes,
+  require 16 non-all-zero hex characters, then SHA-256 as lower-case hex.
+  Missing or invalid serials suppress reporting without failing the install.
+  The raw serial is never persisted, logged, passed on command lines or sent.
+* The queue (`install-reports.json`, mode 0600, atomic exclusive 0600 temp files)
+  stores per entry `id`, `device_hash`, `package`, the bound endpoint,
+  `attempts` and `next_attempt_at`. Successful pending duplicates for the same
+  `(device_hash, package, endpoint)` merge; entries are only ever sent to their
+  bound endpoint, and successful delivery removes the entry so a later install
+  can report again. Raw queue/lock/temp files are created with `O_CLOEXEC` where
+  applicable, and flushes that produce no result do not rewrite or fsync the
+  queue. Queue reads distinguish a missing file from an unreadable or
+  malformed one; read/parse failures never rewrite, clear or overwrite the
+  existing queue file.
+* First enqueue never blocks indefinitely on `install-reports.lock`: it tries
+  the non-blocking queue lock and waits at most 200 ms for brief normal
+  contention before falling back to staging. No contention or short contention
+  still uses the existing atomic main-queue update; if the lock is still busy
+  and the state directory is writable, one event is published atomically as a
+  single-entry queue-format JSON file with mode 0600 under
+  `install-reports.staged/<event-id>.json` (same `device_hash`/`package`/
+  original `endpoint`/`attempts`/`next_attempt_at` fields, never the raw
+  serial). Staging is only a lock-conflict fallback; read/write errors and
+  corrupt main queues keep their existing safe behavior without staging, and
+  if the state directory is unwritable the best-effort enqueue is skipped
+  without blocking.
+* Staged files are merged into the latest main queue only while holding the
+  queue lock (by the CLI before flushing or by the UI worker), deduplicating by
+  `(device_hash, package, endpoint)` and preserving existing main queue ids,
+  attempts, deadlines, concurrent additions and other endpoints. A staged file
+  is removed only after a successful merge (or when its entry is already
+  present); partial, invalid and unrelated files are ignored and never
+  deleted. Merge or cleanup failure is treated as a queue error and pauses
+  sends for that state until cleanup succeeds instead of resending every
+  worker cycle. The UI trigger only detects staged candidates and wakes the
+  worker without doing a synchronous bulk merge; an open UI worker discovers
+  staged entries after lock release even when the main queue file does not
+  exist, and a restarting CLI `--summary` backfills them.
+* In the UI process, a report trigger starts a background worker only when the
+  configured endpoint has matching pending or staged entries; it sleeps
+  otherwise. The
+  worker sends due entries automatically, waits for the nearest backoff
+  deadline, resumes unfinished batches after a short yield (minimum 250 ms
+  between cycles so `backoff=0`, lock contention, queue write failures or
+  exceptions cannot hot-loop), uses non-blocking queue locks, does not hold the
+  queue lock across network I/O or waits, and does not block the UI. Response
+  bodies are consumed by libcurl's write callback and discarded in constant
+  memory without a size cap; they are never stored or logged, so status
+  classification (2xx success, network/408/429/5xx retry, 422/other
+  non-retryable 4xx/redirects permanent) does not depend on response size.
+  After the network phase the worker keeps uncommitted outcomes in memory
+  scoped by state directory, endpoint and entry id. If the queue lock, queue
+  read or atomic rewrite fails after a response, it retries only the local
+  write-back without re-sending confirmed 2xx/422 entries; it re-reads the
+  latest queue and merges by id, preserving concurrent additions, other
+  endpoints and already-replaced records. A retryable result persists
+  `attempts` once and a deadline computed from the original failure instant,
+  not from the later write-back recovery. While write-back is pending the
+  worker holds the non-blocking `install-reports.flush.lock` so a concurrent
+  CLI/`--summary` sender cannot read the stale queue and resend the same
+  entry; manual refresh wakes local write-back and backoff sleeps promptly.
+  On exit, `main()` calls the backend shutdown wrapper after
+  `run_appstore_app()` returns; it cancels an in-flight request with
+  `curl_multi_perform`/short `curl_multi_poll`, releases the flush lock and
+  joins promptly even if the queue lock is held, leaving unfinished items
+  queued. Short-lived CLI commands use a single bounded flush (at most four
+  due entries, one attempt per entry, six-second monotonic total budget that
+  includes non-blocking queue-lock waits) and start no resident thread;
+  `--summary` reconciliation triggers at most one flush. The CLI snapshot lock
+  is attempted non-blockingly and yields immediately when busy; after a
+  response, local write-back retries non-blockingly for brief contention
+  within the remaining same budget without re-sending the request or advancing
+  attempts again, and on timeout or a read/disk error abandons that write-back,
+  preserves the original queue and releases `install-reports.flush.lock`.
+  Retry deadlines round the failure time up to whole Unix seconds so a positive
+  backoff waits at least its full configured duration (`backoff=0` remains
+  immediately due). Persisted `attempts` drive backoff and not-yet-due failures
+  are skipped so they do not block new due entries. Report failures never
+  change install results, UI state or exit status.
+  Limitation: outcomes still only in worker memory when the process exits
+  before a successful write-back (or while the state directory stays
+  unwritable) are not persisted; the original entry remains queued and may be
+  delivered again later, relying on the server's `(device_hash, package)`
+  de-duplication.
+
+Open items are tracked in the linked document: production domain/trust roots,
+final serial rules and test vectors, status-classification details, and the
+final retry/backoff and dead-letter policy. Tests and board verification are
+driven by `tests/run_tests.sh` (which clears inherited report environment) and
+the linked acceptance checklist; no UI or privileged-helper changes are needed.
 
 Package commands produce tab-separated, machine-readable status records.
 `PACKAGE_JOB` describes the privileged step, `PACKAGE_RESULT` is the verified

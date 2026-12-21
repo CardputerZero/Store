@@ -5,6 +5,7 @@
  */
 
 #include "appstore_curl_multi.hpp"
+#include "appstore_install_report.hpp"
 #include "appstore_native.hpp"
 #include "appstore_package_stream.hpp"
 #include "appstore_process_entry.hpp"
@@ -64,6 +65,7 @@ constexpr const char *kCnName = "CardputerZero Hub CN";
 std::mutex g_state_mutex;
 std::atomic<bool> g_sync_cancel{false};
 std::atomic<bool> g_package_cancel{false};
+std::atomic<bool> g_ui_backend_context{false};
 std::mutex g_status_mutex;
 json g_sync_status = {{"running", false}, {"cancel_requested", false}, {"url", ""},
                       {"detail", "Idle"}, {"percent", -1}, {"phase", "idle"}, {"updated_at", ""}};
@@ -87,6 +89,17 @@ fs::path config_path() { return state_dir() / "registries.json"; }
 fs::path installed_path() { return state_dir() / "installed.json"; }
 fs::path pending_path() { return state_dir() / "pending-package.json"; }
 fs::path completed_path() { return state_dir() / "completed-package.json"; }
+
+void trigger_install_report_flush()
+{
+    try {
+        if (g_ui_backend_context.load())
+            install_report::request_async_flush(state_dir());
+        else
+            install_report::flush_pending_reports(state_dir());
+    } catch (...) {
+    }
+}
 
 fs::path privileged_pending_path()
 {
@@ -1464,14 +1477,14 @@ std::string plan_output(const std::string &id, int &rc)
     return out.str();
 }
 
-void reconcile_pending();
+void reconcile_pending(bool defer_report_flush);
 
 std::string repair_package_transaction(const std::string &id, int &rc)
 {
     std::ostringstream out;
     int fd = -1;
     try {
-        reconcile_pending();
+        reconcile_pending(false);
         lock_transaction(fd);
         json pending = read_json(pending_path());
         if (!pending.is_object() || pending.empty()) {
@@ -1689,6 +1702,22 @@ bool valid_debian_package_name(const std::string &package)
     return std::all_of(package.begin(), package.end(), [](unsigned char ch) {
         return std::islower(ch) || std::isdigit(ch) || ch == '+' || ch == '-' || ch == '.';
     });
+}
+
+bool report_package_from_snapshot(const json &app, const std::string &transaction_package,
+                                  std::string &package)
+{
+    if (!app.is_object()) return false;
+    const auto download = app.find("download");
+    if (download == app.end() || !download->is_object()) return false;
+    const auto package_field = download->find("package");
+    if (package_field == download->end() || !package_field->is_string()) return false;
+    const std::string snapshot_package = package_field->get<std::string>();
+    if (snapshot_package != transaction_package ||
+        !install_report::valid_debian_package_name(snapshot_package))
+        return false;
+    package = snapshot_package;
+    return true;
 }
 
 bool package_reached_original_target(const json &pending, const PackageState &state)
@@ -2180,10 +2209,13 @@ void record_completed(const json &pending, const std::string &version)
     write_json(completed_path(), completed);
 }
 
-std::string finalize_package(const std::string &action, const std::string &id, const std::string &tx, int &rc)
+std::string finalize_package(const std::string &action, const std::string &id, const std::string &tx, int &rc,
+                             bool trigger_report_flush = true)
 {
     std::ostringstream out;
     int fd = -1;
+    bool report_install = false;
+    std::string report_package;
     try {
         lock_transaction(fd);
         json pending = read_json(pending_path());
@@ -2260,14 +2292,22 @@ std::string finalize_package(const std::string &action, const std::string &id, c
                      pending.value("repair_detail", "Interrupted package configured"));
             emit(out, action == "upgrade" ? "UPGRADED" : "INSTALLED", key, localized(app, "title"));
             emit(out, "PACKAGE_RESULT", action, key, package, state.version);
+            if ((action == "install" || action == "reinstall" || action == "upgrade") &&
+                report_package_from_snapshot(app, package, report_package))
+                report_install = true;
         }
         rc = 0;
     } catch (const std::exception &error) { emit(out, "ERROR", error.what(), 1); rc = 1; }
     unlock_transaction(fd);
+    if (report_install) {
+        try { install_report::record_successful_install(state_dir(), report_package); }
+        catch (...) {}
+        if (trigger_report_flush) trigger_install_report_flush();
+    }
     return out.str();
 }
 
-void reconcile_pending()
+void reconcile_pending(bool defer_report_flush)
 {
     int fd = -1;
     bool finalize = false;
@@ -2341,7 +2381,7 @@ void reconcile_pending()
     }
     if (finalize) {
         int ignored = 0;
-        finalize_package(action, app_id, tx, ignored);
+        finalize_package(action, app_id, tx, ignored, !defer_report_flush);
     }
 }
 
@@ -2434,7 +2474,7 @@ std::string dispatch(const std::vector<std::string> &args, int &rc)
     if (command == "--fetch-screenshots" && args.size() >= 2)
         return fetch_screenshots(args[1], rc);
     if (command == "--summary" || command == "--summary-sync-if-empty") {
-        reconcile_pending();
+        reconcile_pending(true);
         if (command == "--summary-sync-if-empty" && load_records(false).empty()) sync_all();
         return summary_output();
     }
@@ -2506,6 +2546,12 @@ std::string native_test_sync_registry(const std::string &url, const std::string 
 
 void native_request_sync_cancel() { g_sync_cancel = true; }
 void native_request_package_cancel() { g_package_cancel = true; }
+void native_backend_set_ui_context(bool enabled) { g_ui_backend_context.store(enabled); }
+void native_backend_shutdown()
+{
+    try { install_report::shutdown_async_flush(); }
+    catch (...) {}
+}
 
 std::string native_backend_capture(const std::vector<std::string> &args, int *rc)
 {
@@ -2520,6 +2566,13 @@ std::string native_backend_capture(const std::vector<std::string> &args, int *rc
         result = 1;
     }
     if (rc) *rc = result;
+    if (!args.empty()) {
+        const std::string &command = args[0];
+        const bool triggers_report =
+            command == "--summary" || command == "--summary-sync-if-empty" ||
+            command == "--sync";
+        if (triggers_report) trigger_install_report_flush();
+    }
     return output;
 }
 

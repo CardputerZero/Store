@@ -25,7 +25,7 @@ if ext_components_path:
     INCLUDE += [os.path.join(ext_components_path, "cp0_lvgl", "include")]
 INCLUDE += [ADir("include")]
 PRIVATE_INCLUDE = []
-REQUIREMENTS = ["cp0_lvgl", "eventpp", "lvgl_component", "pthread", "ssl", "crypto", "utilities"]
+REQUIREMENTS = ["cp0_lvgl", "eventpp", "anyany", "lvgl_component", "pthread", "ssl", "crypto", "utilities"]
 STATIC_LIB = []
 DYNAMIC_LIB = []
 DEFINITIONS = []

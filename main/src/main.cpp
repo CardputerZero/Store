@@ -5,6 +5,7 @@
  */
 
 #include "main.h"
+#include "appstore_native.hpp"
 #include "appstore_process_entry.hpp"
 #include "global_config.h"
 
@@ -36,5 +37,7 @@ int main(int argc, char **argv)
     const std::string directory = executable_dir(argv && argv[0] ? argv[0] : nullptr);
     hal_paths_init(directory.c_str());
 #endif
-    return run_appstore_app(argc, argv);
+    const int result = run_appstore_app(argc, argv);
+    appstore::native_backend_shutdown();
+    return result;
 }
