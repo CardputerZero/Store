@@ -294,21 +294,22 @@ void hash_and_payload_cases()
     CHECK(payload.find("00001234abcdef01") == std::string::npos);
     const json body = json::parse(payload);
     CHECK(body.is_object());
-    CHECK(body.size() == 4);
+    CHECK(body.size() == 3);
     CHECK(body.contains("schema_version") && body["schema_version"].is_number_integer());
     CHECK(body["schema_version"].get<int>() == 1);
     CHECK(body.contains("device_hash") && body["device_hash"].is_string());
     CHECK(body["device_hash"].get<std::string>() == hash);
     CHECK(body.contains("package") && body["package"].is_string());
     CHECK(body["package"].get<std::string>() == "demo-package");
-    CHECK(body.contains("uuid") && body["uuid"].is_string());
-    CHECK(body["uuid"].get<std::string>() == kDemoUuid);
+    CHECK(!body.contains("uuid"));
     CHECK(!body.contains("version"));
     std::string upper_payload;
     CHECK(build_install_payload(hash, "demo-package",
                                 "A0D1F132-016D-54F3-9A46-9EDA6C93FB0A",
                                 upper_payload));
-    CHECK(json::parse(upper_payload)["uuid"].get<std::string>() == kDemoUuid);
+    const json upper_body = json::parse(upper_payload);
+    CHECK(upper_body.size() == 3);
+    CHECK(!upper_body.contains("uuid"));
     CHECK(!build_install_payload("EBCC6132FFEE6E8FC64D8E93722F796749C8234EDED33FC87F6813E317ADD2A3",
                                  "demo-package", kDemoUuid, payload));
     CHECK(!build_install_payload("abc", "demo-package", kDemoUuid, payload));

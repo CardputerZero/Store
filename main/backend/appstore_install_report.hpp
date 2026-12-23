@@ -20,8 +20,9 @@
 // device serial number is never persisted, logged, passed on a command line or
 // sent. New `id` values are the canonical lowercase application UUID taken from
 // the settled transaction's `app_snapshot.uuid`; legacy entries created before
-// the UUID contract have no `uuid` field, keep their historical id, and keep
-// their three-field payload until delivered.
+// the UUID contract have no `uuid` field and keep their historical id. The
+// UUID is local queue identity only: every HTTP body contains only
+// schema_version, device_hash and package.
 //
 // On a standard UID-1000 installation the parent packages a user appstore.timer
 // / appstore.service pair; appstore.service runs this executable with
@@ -115,8 +116,9 @@ bool normalize_app_uuid(const std::string &raw, std::string &normalized);
 bool valid_app_uuid(const std::string &uuid);
 
 // Builds the exact UTF-8 JSON body: only schema_version (number 1),
-// device_hash (64 lower-case hex), package and uuid (canonical lowercase
-// 8-4-4-4-12). Uppercase input UUIDs are normalized to lowercase.
+// device_hash (64 lower-case hex) and package.  `app_uuid` is still validated
+// as a canonical lowercase 8-4-4-4-12 UUID (uppercase input normalized) for
+// local queue identity, but is not included in the HTTP body.
 bool build_install_payload(const std::string &device_hash, const std::string &package,
                            const std::string &app_uuid, std::string &payload);
 

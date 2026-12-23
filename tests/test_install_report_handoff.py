@@ -136,11 +136,7 @@ def validate_report(record, expected_hash, expected_package, expected_uuid=None)
     check(isinstance(body, bytes) and 0 < len(body) <= 1024,
           "body must be UTF-8 JSON within 1024 bytes")
     parsed = json.loads(body.decode("utf-8"))
-    expected_keys = (
-        {"schema_version", "device_hash", "package", "uuid"}
-        if expected_uuid is not None
-        else {"schema_version", "device_hash", "package"}
-    )
+    expected_keys = {"schema_version", "device_hash", "package"}
     check(isinstance(parsed, dict) and set(parsed.keys()) == expected_keys,
           "body keys mismatch: expected {}, got {}".format(
               sorted(expected_keys), repr(parsed)))
@@ -150,11 +146,11 @@ def validate_report(record, expected_hash, expected_package, expected_uuid=None)
           "device_hash mismatch: {} != {}".format(parsed["device_hash"], expected_hash))
     check(parsed["package"] == expected_package,
           "package mismatch: {} != {}".format(parsed["package"], expected_package))
+    check("uuid" not in parsed,
+          "request body must not include the local queue uuid")
     if expected_uuid is not None:
         check(E2E.is_valid_uuid_text(expected_uuid),
               "expected uuid must be canonical UUID shape")
-        check(parsed["uuid"] == expected_uuid,
-              "uuid mismatch: {} != {}".format(parsed.get("uuid"), expected_uuid))
     for leak in SERIAL_LEAKS:
         check(leak.encode("ascii") not in body, "raw serial leaked into body")
         check(leak not in record["path"], "raw serial leaked into path")

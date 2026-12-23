@@ -301,11 +301,12 @@ Device behavior:
   without failing the install. Raw serials, complete hashes and response
   bodies are never persisted, logged, passed on command lines or sent.
 * The UTF-8 JSON body is limited to 1024 bytes and contains exactly
-  `schema_version` (number `1`), `device_hash` (64 lower-case hex), `package`
-  and `uuid` (the canonical lowercase 8-4-4-4-12 hexadecimal application UUID
-  from the settled transaction's `app_snapshot.uuid`). The formal report
-  server must accept and store this fourth `uuid` field; unknown response
-  fields are ignored and response bodies are streamed and discarded in
+  `schema_version` (number `1`), `device_hash` (64 lower-case hex) and
+  `package`. The canonical lowercase 8-4-4-4-12 hexadecimal application UUID
+  from the settled transaction's `app_snapshot.uuid` is still validated
+  strictly and identifies the local queue record/filename, but it is **not**
+  included in the HTTP body (older report endpoints reject the extra `uuid`
+  field). Unknown response fields are ignored and response bodies are streamed and discarded in
   constant memory without a size limit. The application UUID is validated
   strictly (uppercase input is normalized to lowercase; missing, non-string,
   malformed, path-like, nil and all-identical placeholder values are rejected)
@@ -348,10 +349,11 @@ Device behavior:
   deleted through a directory symlink. Unrelated or invalid staged files are
   left untouched. Legacy records created before the UUID contract have no
   `uuid` field and keep their historical random id filename; they remain
-  readable/migratable and may only use the original three-field payload
-  (`schema_version`, `device_hash`, `package`) until delivered. New installs
-  never fall back to that legacy contract, never fill a legacy random id into
-  `uuid`, and an old same-package record never suppresses a new UUID record.
+  readable/migratable. Every upload uses the original three-field payload
+  (`schema_version`, `device_hash`, `package`), including new UUID records,
+  whose UUID stays local-only for queue identity. Legacy records never fill a
+  legacy random id into `uuid`, and an old same-package record never suppresses
+  a new UUID record.
   A UUID-shaped filename without a matching `uuid` field, a filename/content
   UUID mismatch, or an invalid UUID type/value is treated as a corrupt record
   and quarantined with its original bytes preserved.
@@ -423,7 +425,7 @@ acceptance checklist. Local reporting tests only use loopback HTTPS mocks with
 temporary certificates, fake package tools and an isolated fake `systemctl`;
 no server `/v1/stats` read API, server secret or production endpoint is
 involved. Tests observe real independent files on disk (including exact
-`<uuid>.json` filename/record UUID match, four-field HTTP bodies, UUID retry/
+`<uuid>.json` filename/record UUID match, three-field HTTP bodies, UUID retry/
 reinstall backoff preservation, same-package distinct UUIDs, missing/malicious/
 forged UUID snapshot handling, occupied UUID path safety, UUID quarantine
 mismatches and legacy three-field compatibility, per-POST immediate deletion,
@@ -448,8 +450,8 @@ Standalone options:
   uses only a temporary custom state directory, temporary CA, loopback HTTPS
   mock, fake dpkg and a logging-only fake `systemctl`. It checks the formal v1
   hash, one independent 0600 `install-reports.d/*.json`, immediate `restart`
-  timer notification after finalize, one tick POST with the exact four-field
-  body (numeric `schema_version=1`, `device_hash`, `package`, `uuid`), the
+  timer notification after finalize, one tick POST with the exact three-field
+  body (numeric `schema_version=1`, `device_hash`, `package`), the
   `<uuid>.json` filename/record UUID match, record deletion and timer stop,
   with no raw serial, complete hash or response body emitted in output/logs. On a host
   without a valid hardware serial it returns distinct skip code `77` instead

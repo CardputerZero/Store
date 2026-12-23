@@ -1742,9 +1742,11 @@ TransportResult post_payload(const ReportConfig &, const std::string &, long lon
 }
 #endif
 
-// Legacy entries written before the UUID contract have no `uuid` field; they
-// keep the original three-field request body.  New entries always carry a
-// validated application UUID and use the four-field payload.
+// Legacy entries written before the UUID contract have no `uuid` field.  New
+// entries validate and persist the application UUID for local queue identity,
+// but every HTTP request uses the original three-field body
+// (schema_version, device_hash, package): report endpoints reject the extra
+// `uuid` field.
 bool build_legacy_install_payload_impl(const std::string &device_hash,
                                        const std::string &package,
                                        std::string &payload)
@@ -2100,12 +2102,14 @@ bool build_install_payload(const std::string &device_hash, const std::string &pa
 {
     payload.clear();
     if (!valid_hash(device_hash) || !valid_debian_package_name(package)) return false;
+    // The application UUID is still validated and used for local queue
+    // identity, but the report endpoint only accepts the three legacy fields.
     std::string uuid;
     if (!normalize_app_uuid_impl(app_uuid, uuid)) return false;
+    (void)uuid;
     const json body = {{"schema_version", 1},
                        {"device_hash", device_hash},
-                       {"package", package},
-                       {"uuid", uuid}};
+                       {"package", package}};
     payload = body.dump();
     if (payload.empty() || payload.size() > kMaxPayloadBytes) {
         payload.clear();

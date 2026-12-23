@@ -1054,11 +1054,7 @@ def validate_request(record, expected_hash, expected_package, expected_uuid=None
     text = body.decode("utf-8")
     parsed = json.loads(text)
     check(isinstance(parsed, dict), "request body must be a JSON object")
-    expected_keys = (
-        {"schema_version", "device_hash", "package", "uuid"}
-        if expected_uuid is not None
-        else {"schema_version", "device_hash", "package"}
-    )
+    expected_keys = {"schema_version", "device_hash", "package"}
     check(set(parsed.keys()) == expected_keys,
           "body keys mismatch: expected {}, got {}".format(
               sorted(expected_keys), repr(sorted(parsed.keys()))))
@@ -1072,11 +1068,11 @@ def validate_request(record, expected_hash, expected_package, expected_uuid=None
           "device_hash mismatch: {} != {}".format(parsed["device_hash"], expected_hash))
     check(isinstance(parsed["package"], str) and parsed["package"] == expected_package,
           "package mismatch: {} != {}".format(parsed["package"], expected_package))
+    check("uuid" not in parsed,
+          "request body must not include the local queue uuid")
     if expected_uuid is not None:
         check(is_valid_uuid_text(expected_uuid),
               "test expected_uuid must be canonical UUID shape")
-        check(parsed["uuid"] == expected_uuid,
-              "uuid mismatch: {} != {}".format(parsed.get("uuid"), expected_uuid))
     check(text.encode("utf-8") == body, "body must be canonical UTF-8 bytes")
     for leak in SERIAL_LEAKS:
         check(leak.encode("ascii") not in body,
@@ -1434,16 +1430,16 @@ def uuid_identity_case(fixture):
     check(result.rc == 0, "same-package tick failed: " + result.output)
     check(fixture.server.request_count(shared_pkg) == 2,
           "same package with two UUIDs must deliver two reports")
-    delivered = {}
+    delivered = []
     for record in fixture.server.snapshot_requests():
         parsed = json.loads(record["body"].decode("utf-8"))
         if parsed.get("package") == shared_pkg:
-            delivered[parsed["uuid"]] = record
-    check(set(delivered.keys()) == {uuid_a, uuid_b},
-          "same-package deliveries must carry both distinct UUIDs: {}".format(
-              delivered.keys()))
-    for uuid_value, record in delivered.items():
-        validate_request(record, HASH_A, shared_pkg, uuid_value)
+            delivered.append(record)
+    check(len(delivered) == 2,
+          "same-package deliveries must carry two distinct records: {}".format(
+              len(delivered)))
+    for record in delivered:
+        validate_request(record, HASH_A, shared_pkg)
     check(same_pkg_case.record_paths() == [],
           "same-package tick must delete both delivered files")
 
@@ -1509,7 +1505,7 @@ def uuid_identity_case(fixture):
 
     # Legacy no-UUID record compatibility: old record still delivers its exact
     # three-field body, while a new UUID install of the same package is not
-    # suppressed by it and delivers the exact four-field body.
+    # suppressed by it and also delivers the exact three-field body.
     legacy = fixture.case("uuid-legacy-compat")
     reset_server(fixture, 200)
     endpoint = fixture.server.url()
@@ -1545,21 +1541,14 @@ def uuid_identity_case(fixture):
           "new record must carry the real application UUID")
     result = legacy.run(["--install-report-tick"], extra_env=legacy_env)
     check(result.rc == 0, "legacy+new tick failed: " + result.output)
-    records = fixture.server.snapshot_requests()
-    legacy_body_record = None
-    new_body_record = None
+    records = [
+        record for record in fixture.server.snapshot_requests()
+        if json.loads(record["body"].decode("utf-8")).get("package") == legacy_pkg
+    ]
+    check(len(records) == 2,
+          "legacy and new reports must both be delivered in three-field form")
     for record in records:
-        parsed = json.loads(record["body"].decode("utf-8"))
-        if parsed.get("package") != legacy_pkg:
-            continue
-        if "uuid" in parsed:
-            new_body_record = record
-        else:
-            legacy_body_record = record
-    check(legacy_body_record is not None and new_body_record is not None,
-          "legacy and new reports must both be delivered")
-    validate_request(legacy_body_record, HASH_A, legacy_pkg)
-    validate_request(new_body_record, HASH_A, legacy_pkg, new_uuid)
+        validate_request(record, HASH_A, legacy_pkg, new_uuid)
     check(legacy.record_paths() == [],
           "legacy+new tick must delete both delivered records")
 
@@ -4387,7 +4376,7 @@ def _board_serial_closed_loop(fixture, case, local_serial, package, version,
             "board default-serial request body is not valid UTF-8 JSON"
         ) from None
     check(isinstance(parsed, dict) and set(parsed.keys()) == {
-        "schema_version", "device_hash", "package", "uuid",
+        "schema_version", "device_hash", "package",
     }, "board default-serial request fields mismatch")
     check(type(parsed.get("schema_version")) is int and
           parsed.get("schema_version") == 1,
@@ -4396,8 +4385,8 @@ def _board_serial_closed_loop(fixture, case, local_serial, package, version,
           "board default-serial request hash mismatch")
     check(parsed.get("package") == package,
           "board default-serial request package mismatch")
-    check(parsed.get("uuid") == expected_uuid,
-          "board default-serial request uuid mismatch")
+    check("uuid" not in parsed,
+          "board default-serial request must not include uuid")
     check(local_serial.encode("ascii") not in body.lower(),
           "board raw serial leaked into request body")
     check(local_serial.lower() not in record["path"].lower(),
