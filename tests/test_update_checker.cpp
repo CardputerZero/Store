@@ -97,6 +97,8 @@ int main()
     expect_upgrade("0000000001:2.0", "1.0");
     expect_upgrade("2147483647:2.0", "1.0");
     expect_no_upgrade("2147483648:2.0", "1.0");
+    expect_no_upgrade("12345678901:2.0", "1.0");
+    expect_no_upgrade("99999999999:2.0", "1.0");
     expect_no_upgrade(" 1.0 ", "1.0");
     expect_upgrade(" 2.0 ", "1.0");
     expect_no_upgrade("2.0", " 2.0 ");
