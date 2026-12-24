@@ -224,6 +224,7 @@ std::string missing_install_message(const std::string &missing)
 {
     if (missing.find("review-approved") != std::string::npos) return "Only approved apps can install";
     if (missing.find("deb-only") != std::string::npos) return "Only .deb packages are supported";
+    if (missing.find("checksum-invalid") != std::string::npos) return "Registry checksum is invalid";
     if (missing.find("checksum") != std::string::npos) return "Registry checksum is required";
     if (missing.find("package-name") != std::string::npos) return "Deb package name is required";
     if (missing.find("package") != std::string::npos) return "Download URL is required";

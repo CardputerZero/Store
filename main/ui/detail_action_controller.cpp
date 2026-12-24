@@ -141,11 +141,15 @@ bool DetailActionController::apply_plan_result(const std::string &action,
         session_.status.value() = "Install plan expired";
         return false;
     }
-    if (rc == 0 && apply_plan(output)) {
-        confirmation_origin_ = origin_screen == Screen::Home ? Screen::Home : Screen::Detail;
-        session_.status.value().clear();
-        session_.screen = Screen::Confirm;
-        return true;
+    if (apply_plan(output)) {
+        if (rc == 0) {
+            confirmation_origin_ = origin_screen == Screen::Home ? Screen::Home : Screen::Detail;
+            session_.status.value().clear();
+            session_.screen = Screen::Confirm;
+            return true;
+        }
+    } else if (output.find("PLAN\t") != std::string::npos) {
+        return false;
     }
     session_.status.value() = one_line(backend_error_message(output), 44);
     return false;

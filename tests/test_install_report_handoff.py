@@ -1676,6 +1676,33 @@ def test_helper_notification_probe(probe, work_root):
     check("checksum is missing" in context["output"],
           "missing checksum error missing: " + context["output"])
 
+    invalid = probe_pending_json("tx-invalid-checksum", work_root / "placeholder.deb", "0" * 32)
+    invalid["expected_sha256"] = "not-a-sha256"
+    context = harness.run("invalid-checksum", invalid)
+    check(context["process"].returncode != 0, "invalid checksum must fail helper")
+    check("checksum is invalid" in context["output"],
+          "invalid checksum error missing: " + context["output"])
+
+    def snapshot_pending(tx, snapshot_sha, keep_expected_md5):
+        pending = probe_pending_json(tx, work_root / "placeholder.deb", "0" * 32)
+        if not keep_expected_md5:
+            pending.pop("expected_md5")
+        pending["app_snapshot"]["download"]["sha256"] = snapshot_sha
+        return pending
+
+    context = harness.run("snapshot-sha256-success",
+                          snapshot_pending("tx-snapshot-sha256-success", sha256, False))
+    check(context["process"].returncode == 0,
+          "snapshot SHA-256 helper failed: " + context["output"])
+    check("PACKAGE_HELPER\tinstall\t" in context["output"],
+          "snapshot SHA-256 helper output missing PACKAGE_HELPER: " + context["output"])
+    context = harness.run("snapshot-sha256-mismatch",
+                          snapshot_pending("tx-snapshot-sha256-mismatch", "0" * 64, True))
+    check(context["process"].returncode != 0,
+          "snapshot SHA-256 mismatch must override matching expected_md5")
+    check("SHA-256 verification" in context["output"],
+          "snapshot SHA-256 mismatch error missing: " + context["output"])
+
     # Delayed child is bounded and reaped so install success is unaffected.
     context = harness.run("bounded", base_pending("tx-helper-bounded"),
                           exec_mode="delay", exec_delay_ms=5000)

@@ -23,7 +23,12 @@ std::vector<std::string> wrap_display_text(std::string text, int)
 }
 
 bool has_blocking_missing(const std::string &missing) { return !missing.empty(); }
-std::string missing_install_message(const std::string &) { return "Missing dependencies"; }
+std::string missing_install_message(const std::string &missing)
+{
+    if (missing.find("checksum-invalid") != std::string::npos) return "Registry checksum is invalid";
+    if (missing.find("checksum") != std::string::npos) return "Registry checksum is required";
+    return "Missing dependencies";
+}
 bool can_install_app(const StoreApp &app) { return app.installable; }
 bool can_reinstall_app(const StoreApp &app) { return app.installable && app.installed; }
 bool can_upgrade_app(const StoreApp &app)
@@ -123,6 +128,14 @@ int main()
     controller.upgrade(session.catalog.selected_app());
     assert(!controller.apply_plan_result("upgrade", "demo", Screen::Home, 1, "Plan failed"));
     assert(session.screen == Screen::Home && session.status.value() == "Plan failed");
+    controller.upgrade(session.catalog.selected_app());
+    assert(!controller.apply_plan_result("upgrade", "demo", Screen::Home, 1,
+                                         "PLAN\tdemo\tDemo\t2.0\t1M\t42M\t\tchecksum\n"));
+    assert(session.status.value() == "Registry checksum is required");
+    controller.upgrade(session.catalog.selected_app());
+    assert(!controller.apply_plan_result("upgrade", "demo", Screen::Home, 1,
+                                         "PLAN\tdemo\tDemo\t2.0\t1M\t42M\t\tchecksum-invalid\n"));
+    assert(session.status.value() == "Registry checksum is invalid");
     session.catalog.selected_app()->id = "other";
     assert(!controller.apply_plan_result("upgrade", "demo", Screen::Home, 0, plan));
     assert(session.screen == Screen::Home && session.confirmation.action().empty());

@@ -736,8 +736,39 @@ static void sha256_cases() {
     reset_state();
     download=base_download; download["md5"]=md5; download["sha256"]="not-a-sha256";
     use_download(download);
+    Result invalid_plan=call({"--plan","demo"});
+    CHECK(invalid_plan.rc!=0&&has(invalid_plan,"\tchecksum-invalid"));
     prep=call({"--prepare-package","install","demo"});
-    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"SHA-256 mismatch"));
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is invalid"));
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]="";
+    use_download(download);
+    invalid_plan=call({"--plan","demo"});
+    CHECK(invalid_plan.rc!=0&&has(invalid_plan,"\tchecksum-invalid"));
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is invalid"));
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]=nullptr;
+    use_download(download);
+    invalid_plan=call({"--plan","demo"});
+    CHECK(invalid_plan.rc!=0&&has(invalid_plan,"\tchecksum-invalid"));
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is invalid"));
+
+    reset_state();
+    std::string upper_sha256=sha256;
+    for (char &ch : upper_sha256)
+        if (ch>='a'&&ch<='z') ch=static_cast<char>(ch-'a'+'A');
+    download=base_download; download["md5"]=md5; download["sha256"]=upper_sha256;
+    use_download(download);
+    CHECK(call({"--plan","demo"}).rc==0);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    saved=load(pending);
+    CHECK(saved.value("expected_sha256","")==sha256&&saved.value("expected_md5","")==md5);
+    fs::remove(pending);
 
     reset_state();
     download=base_download; download.erase("md5"); download.erase("sha256");
@@ -756,6 +787,51 @@ static void sha256_cases() {
     Result unrecoverable=call({"--prepare-package","install","demo"});
     CHECK(unrecoverable.rc!=0&&has(unrecoverable,"pending package download cannot be recovered from registry metadata"));
     CHECK(fs::exists(pending));
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download.erase("md5"); download["sha256"]=sha256;
+    use_download(download);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    fs::path cached_deb;
+    for (const auto &entry : fs::directory_iterator(root/"cache/downloads"))
+        if (entry.path().filename().string().find("-demo.deb")!=std::string::npos) cached_deb=entry.path();
+    CHECK(!cached_deb.empty());
+    fs::remove(pending);
+    text(cached_deb,"tampered cached deb\n");
+    setenv("FAKE_CURL_FAIL","1",1);
+    Result cached_mismatch=call({"--prepare-package","install","demo"});
+    CHECK(cached_mismatch.rc!=0&&!fs::exists(pending));
+    unsetenv("FAKE_CURL_FAIL"); fs::remove(pending);
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]=sha256;
+    use_download(download);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    json preserved_download=download;
+    preserved_download["sha256"]="";
+    use_download(preserved_download);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    saved=load(pending);
+    CHECK(saved.value("expected_sha256","")==sha256&&saved.value("expected_md5","")==md5);
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download.erase("md5"); download["sha256"]=sha256;
+    use_download(download);
+    fs::create_directories(root/"cache/downloads");
+    fs::copy_file(root/"demo.deb",root/"cache/downloads/cached-demo.deb",fs::copy_options::overwrite_existing);
+    text(root/"cache/downloads/cached-demo.deb","tampered saved deb\n");
+    json bad_saved_pending=pending_job("recover-bad-cache");
+    save(pending,bad_saved_pending);
+    Result recovered_bad=call({"--prepare-package","install","demo"});
+    CHECK(recovered_bad.rc==0&&tx(recovered_bad)=="recover-bad-cache");
+    saved=load(pending);
+    CHECK(saved.value("deb_path","")!=bad_saved_pending.value("deb_path",""));
+    CHECK(fs::is_regular_file(saved.value("deb_path","")));
     fs::remove(pending);
 
     reset_state();

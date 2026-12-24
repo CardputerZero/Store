@@ -263,8 +263,35 @@ struct DownloadChecksum {
     const EVP_MD *algorithm = nullptr;
     std::string name;
     std::string expected;
-    bool empty() const { return algorithm == nullptr || expected.empty(); }
+    bool invalid = false;
+    bool valid() const { return !invalid && algorithm != nullptr && !expected.empty(); }
 };
+
+bool valid_hex_checksum(const std::string &value, size_t length)
+{
+    if (value.size() != length) return false;
+    return std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+        return std::isxdigit(ch) != 0;
+    });
+}
+
+std::string lowercase_ascii(std::string value)
+{
+    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return value;
+}
+
+std::string download_md5(const json &download)
+{
+    const auto md5_it = download.find("md5");
+    const auto legacy_it = download.find("md5sum");
+    const json *field = md5_it != download.end() ? &*md5_it : (legacy_it != download.end() ? &*legacy_it : nullptr);
+    if (!field || !field->is_string()) return "";
+    std::string md5 = lowercase_ascii(field->get<std::string>());
+    return valid_hex_checksum(md5, 32) ? md5 : "";
+}
 
 std::string file_digest(const fs::path &path, const EVP_MD *algorithm, const std::string &name)
 {
@@ -296,34 +323,68 @@ std::string file_digest(const fs::path &path, const EVP_MD *algorithm, const std
 
 DownloadChecksum download_checksum(const json &download)
 {
-    const std::string sha256 = download.value("sha256", "");
-    if (!sha256.empty()) return {EVP_sha256(), "SHA-256", sha256};
-    const std::string md5 = download.value("md5", download.value("md5sum", ""));
+    const auto sha_it = download.find("sha256");
+    if (sha_it != download.end()) {
+        if (!sha_it->is_string()) return {nullptr, "SHA-256", "", true};
+        const std::string sha256 = lowercase_ascii(sha_it->get<std::string>());
+        if (!valid_hex_checksum(sha256, 64)) return {nullptr, "SHA-256", "", true};
+        return {EVP_sha256(), "SHA-256", sha256};
+    }
+    const std::string md5 = download_md5(download);
     if (!md5.empty()) return {EVP_md5(), "MD5", md5};
+    if (download.find("md5") != download.end() || download.find("md5sum") != download.end())
+        return {nullptr, "MD5", "", true};
     return {};
 }
 
 DownloadChecksum pending_checksum(const json &pending)
 {
-    const std::string sha256 = pending.value("expected_sha256", "");
-    if (!sha256.empty()) return {EVP_sha256(), "SHA-256", sha256};
-    const std::string md5 = pending.value("expected_md5", "");
-    if (!md5.empty()) return {EVP_md5(), "MD5", md5};
+    const auto sha_it = pending.find("expected_sha256");
+    if (sha_it != pending.end()) {
+        if (!sha_it->is_string()) return {nullptr, "SHA-256", "", true};
+        const std::string sha256 = lowercase_ascii(sha_it->get<std::string>());
+        if (!valid_hex_checksum(sha256, 64)) return {nullptr, "SHA-256", "", true};
+        return {EVP_sha256(), "SHA-256", sha256};
+    }
+    if (pending.contains("app_snapshot") && pending["app_snapshot"].is_object()) {
+        const json &snapshot = pending["app_snapshot"];
+        if (snapshot.contains("download") && snapshot["download"].is_object()) {
+            const auto sha_it = snapshot["download"].find("sha256");
+            if (sha_it != snapshot["download"].end() && sha_it->is_string()) {
+                const std::string sha256 = lowercase_ascii(sha_it->get<std::string>());
+                if (valid_hex_checksum(sha256, 64)) return {EVP_sha256(), "SHA-256", sha256};
+            }
+        }
+    }
+    const auto md5_it = pending.find("expected_md5");
+    if (md5_it != pending.end()) {
+        if (!md5_it->is_string()) return {nullptr, "MD5", "", true};
+        const std::string md5 = lowercase_ascii(md5_it->get<std::string>());
+        if (!valid_hex_checksum(md5, 32)) return {nullptr, "MD5", "", true};
+        return {EVP_md5(), "MD5", md5};
+    }
     return {};
 }
 
 bool verify_file_checksum(const fs::path &path, const DownloadChecksum &checksum)
 {
-    return !checksum.empty() && file_digest(path, checksum.algorithm, checksum.name) == checksum.expected;
+    return checksum.valid() && file_digest(path, checksum.algorithm, checksum.name) == checksum.expected;
 }
 
-void write_pending_checksums(json &pending, const json &download)
+void write_pending_checksums(json &pending, const json &download,
+                             const DownloadChecksum *selected_checksum = nullptr)
 {
-    const std::string sha256 = download.value("sha256", "");
-    const std::string md5 = download.value("md5", download.value("md5sum", ""));
-    if (!sha256.empty()) pending["expected_sha256"] = sha256;
+    const DownloadChecksum checksum = selected_checksum ? *selected_checksum : download_checksum(download);
+    if (!checksum.valid()) {
+        pending.erase("expected_sha256");
+        pending.erase("expected_md5");
+        return;
+    }
+    if (checksum.name == "SHA-256") pending["expected_sha256"] = checksum.expected;
     else pending.erase("expected_sha256");
+    const std::string md5 = download_md5(download);
     if (!md5.empty()) pending["expected_md5"] = md5;
+    else if (checksum.name == "MD5") pending["expected_md5"] = checksum.expected;
     else pending.erase("expected_md5");
 }
 
@@ -1568,7 +1629,9 @@ std::string plan_output(const std::string &id, int &rc)
     std::string url = download.value("url", "");
     if (url.empty()) missing.push_back("package");
     else if (download.value("type", "") != "deb" && (url.size() < 4 || url.substr(url.size() - 4) != ".deb")) missing.push_back("deb-only");
-    if (download_checksum(download).empty()) missing.push_back("checksum");
+    const DownloadChecksum checksum = download_checksum(download);
+    if (checksum.invalid) missing.push_back("checksum-invalid");
+    else if (!checksum.valid()) missing.push_back("checksum");
     if (package_name(app).empty()) missing.push_back("package-name");
     if (access(app_root().c_str(), W_OK) != 0) missing.push_back("root-write");
     std::string missing_text;
@@ -1671,11 +1734,15 @@ std::string prepare_package(const std::string &action, const std::string &id, in
             if (action != "uninstall") {
                 const fs::path saved_deb = pending.value("deb_path", "");
                 const json download = download_meta(app);
-                const DownloadChecksum checksum = download_checksum(download);
+                const DownloadChecksum registry_checksum = download_checksum(download);
+                const DownloadChecksum existing_checksum = pending_checksum(pending);
+                const DownloadChecksum checksum =
+                    existing_checksum.valid() && existing_checksum.name == "SHA-256"
+                        ? existing_checksum : registry_checksum;
                 if (saved_deb.empty() || !fs::is_regular_file(saved_deb) ||
                     !verify_file_checksum(saved_deb, checksum)) {
                     const std::string url = download.value("url", "");
-                    if (url.empty() || checksum.empty())
+                    if (url.empty() || !checksum.valid())
                         throw std::runtime_error("pending package download cannot be recovered from registry metadata");
                     const fs::path destination = deb_path(app);
                     fs::path partial = destination.string() + ".parted";
@@ -1690,12 +1757,12 @@ std::string prepare_package(const std::string &action, const std::string &id, in
                     if (deb_field(destination, "Package") != pending.value("package", ""))
                         throw std::runtime_error("recovered Debian package name does not match transaction");
                     pending["deb_path"] = destination.string();
-                    write_pending_checksums(pending, download);
+                    write_pending_checksums(pending, download, &checksum);
                     pending["expected_package_version"] = deb_field(destination, "Version");
                     write_json(pending_path(), pending);
                 } else {
                     json updated = pending;
-                    write_pending_checksums(updated, download);
+                    write_pending_checksums(updated, download, &checksum);
                     if (updated != pending) {
                         pending = updated;
                         write_json(pending_path(), pending);
@@ -1746,8 +1813,11 @@ std::string prepare_package(const std::string &action, const std::string &id, in
             json download = download_meta(app);
             std::string url = download.value("url", "");
             const DownloadChecksum checksum = download_checksum(download);
-            if (url.empty() || checksum.empty())
+            if (url.empty() || !checksum.valid()) {
+                if (!url.empty() && checksum.invalid)
+                    throw std::runtime_error("package download checksum is invalid");
                 throw std::runtime_error("package download URL or checksum is missing");
+            }
             fs::path destination = deb_path(app);
             if (!fs::exists(destination) || !verify_file_checksum(destination, checksum)) {
                 fs::path partial = destination.string() + ".parted";
@@ -2385,7 +2455,9 @@ int package_helper(const std::string &action, const std::string &value, bool rei
             if (!fs::is_regular_file(value))
                 throw std::runtime_error("prepared Debian package is missing");
             const DownloadChecksum checksum = pending_checksum(pending);
-            if (checksum.empty())
+            if (checksum.invalid)
+                throw std::runtime_error("prepared Debian package checksum is invalid");
+            if (!checksum.valid())
                 throw std::runtime_error("prepared Debian package checksum is missing");
             if (!verify_file_checksum(value, checksum))
                 throw std::runtime_error("prepared Debian package failed " + checksum.name + " verification");
