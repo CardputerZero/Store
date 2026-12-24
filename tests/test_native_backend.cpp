@@ -82,7 +82,7 @@ static json app(const std::string &id, const std::string &review) {
       {"icon","https://assets.invalid/"+id+".png"},
       {"app",{{"dependencies",{"lib-one","lib-two"}},{"applaunch",{{"desktop_entry","applications/demo.desktop"},{"exec","/usr/bin/demo-package"}}}}},
       {"permissions",{{"network",true},{"camera",id=="a0d1f132-016d-54f3-9a46-9eda6c93fb0a"},{"microphone",false}}},
-      {"download",{{"type","deb"},{"package","demo-package"},{"url","https://example.invalid/demo.deb"},{"md5",getenv("FAKE_MD5")},{"size","42K"}}}};
+      {"download",{{"type","deb"},{"package","demo-package"},{"url","https://example.invalid/demo.deb"},{"md5",getenv("FAKE_MD5")},{"sha256",getenv("FAKE_SHA256")},{"size","42K"}}}};
     result["author"] = id == "a0d1f132-016d-54f3-9a46-9eda6c93fb0a"
         ? json{{"display_name", "Tester"}, {"github", "ignored-user"}}
         : json{{"github", "fallback-user"}, {"name", "ignored-name"}};
@@ -92,14 +92,24 @@ static void fixture() {
     fs::create_directories(root/"bin"); fs::create_directories(root/"state"); fs::create_directories(root/"cache"); fs::create_directories(root/"root/applications");
     text(root/"demo.deb", "fake deb payload\n");
     std::string cmd="md5sum '"+(root/"demo.deb").string()+"'"; FILE *p=popen(cmd.c_str(),"r"); char md5[40]={}; CHECK(fgets(md5,sizeof(md5),p)); pclose(p); md5[32]=0; setenv("FAKE_MD5",md5,1);
+    std::string sha_cmd="sha256sum '"+(root/"demo.deb").string()+"'"; FILE *sp=popen(sha_cmd.c_str(),"r"); char sha256[80]={}; CHECK(fgets(sha256,sizeof(sha256),sp)); pclose(sp); sha256[64]=0; setenv("FAKE_SHA256",sha256,1);
     save(root/"registry.json", {{"apps",{app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved"),app("7b3f9c2e-5a14-4d8b-9e61-0c4a2f8d7b13","pending")}}});
     text(root/"bin/curl", R"(#!/bin/sh
-set -eu; out=; url=
-while [ $# -gt 0 ]; do case "$1" in -o) out=$2;shift 2;; -A|--connect-timeout|--max-time|-C) shift 2;; -*) shift;; *) url=$1;shift;; esac; done
+set -eu; out=; url=; proto=; redir=
+while [ $# -gt 0 ]; do case "$1" in
+  -o) out=$2;shift 2;;
+  --proto) proto=$2;shift 2;;
+  --proto-redir) redir=$2;shift 2;;
+  -A|--connect-timeout|--max-time|-C) shift 2;;
+  -*) shift;;
+  *) url=$1;shift;;
+esac; done
+[ "$proto" = "=https" ] || exit 97
+[ "$redir" = "=https" ] || exit 98
 printf '%s\n' "$url" >> "$M5APPSTORE_CACHE_DIR/network.log"
 [ "${FAKE_CURL_FAIL:-0}" = 0 ] || exit 22
 case "$url" in
-  https://cardputerzero.github.io/generated/registry.json*) outcome=${FAKE_DEFAULT_OUTCOME:-ok};;
+  https://cardputer.cc/generated/registry.json*) outcome=${FAKE_DEFAULT_OUTCOME:-ok};;
   https://cardputer-zero-repo.oss-cn-shenzhen.aliyuncs.com/packages/cn/registry.json*) outcome=${FAKE_CN_OUTCOME:-ok};;
   *) outcome=ok;;
 esac
@@ -213,7 +223,7 @@ static void registry_cases() {
         CHECK(load(root/"state/registries.json")==original_config);
     }
     CHECK(fs::file_size(root/"cache/network.log")==0);
-    CHECK(call({"--remove-registry","https://cardputerzero.github.io/generated/registry.json"}).rc!=0);
+    CHECK(call({"--remove-registry","https://cardputer.cc/generated/registry.json"}).rc!=0);
     json cfg={{"region","default"},{"active_region","default"},{"registries",{{{"name","Custom"},{"url","https://custom.invalid/registry.json"},{"enabled",false}}}}};
     Result imported = call({"--replace-registry-config",cfg.dump()});
     CHECK(imported.rc==0 && has(imported,"CONFIG\tdefault\tdefault\t1") && !has(imported,"Custom"));
@@ -231,7 +241,7 @@ static std::vector<std::string> catalog_requests() {
     return requests;
 }
 static void source_selection_cases() {
-    const std::string github="https://cardputerzero.github.io/generated/registry.json";
+    const std::string github="https://cardputer.cc/generated/registry.json";
     const std::string oss="https://cardputer-zero-repo.oss-cn-shenzhen.aliyuncs.com/packages/cn/registry.json";
     auto sync = [&]() { text(root/"cache/network.log", ""); return call({"--sync"}); };
     auto selected = [&](const std::string &mode, const std::string &active) {
@@ -345,7 +355,7 @@ static void concurrent_sync_cases() {
         setenv("FAKE_DEFAULT_OUTCOME","slow",1);
         Result result;
         std::thread sync([&]() { result.out=appstore::native_backend_capture({"--sync"}, &result.rc); });
-        wait_for_request("github.io");
+        wait_for_request("cardputer.cc");
         Result busy;
         busy.out=appstore::native_backend_capture({"--sync"}, &busy.rc);
         CHECK(busy.rc!=0 && has(busy,"sync already running"));
@@ -399,7 +409,7 @@ static void optional_metadata_cases() {
         for (const auto &entry : fs::directory_iterator(root/"cache")) {
             if (entry.path().filename().string().rfind("registry-",0)!=0) continue;
             json cached=load(entry.path());
-            if (cached.value("url","")=="https://cardputerzero.github.io/generated/registry.json") {
+            if (cached.value("url","")=="https://cardputer.cc/generated/registry.json") {
                 record["url"]=cached["url"]; save(entry.path(),record); break;
             }
         }
@@ -432,7 +442,7 @@ static void cancellation_cases() {
 }
 #endif
 static void region_detection_cases() {
-    const std::string github="https://cardputerzero.github.io/generated/registry.json";
+    const std::string github="https://cardputer.cc/generated/registry.json";
     const std::string oss="https://cardputer-zero-repo.oss-cn-shenzhen.aliyuncs.com/packages/cn/registry.json";
     auto expect_source=[&](const char *zone, const std::string &expected) {
         setenv("TZ",zone,1);
@@ -474,6 +484,129 @@ static void region_detection_cases() {
 static void plan_cases() {
     Result p=call({"--plan","demo"}); CHECK(p.rc==0&&has(p,"PLAN\ta0d1f132-016d-54f3-9a46-9eda6c93fb0a\tDemo Local\t1.2.0\t42K")); CHECK(has(p,"lib-one,lib-two"));
     CHECK(call({"--plan","blocked"}).rc!=0); CHECK(call({"--plan","missing"}).rc!=0);
+}
+static json custom_app(const std::string &uuid, const std::string &code, const std::string &title,
+                       const std::string &url, bool include_md5=true, bool include_sha256=true) {
+    json result=app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved");
+    result["uuid"]=uuid; result["share_code"]=code; result["title"]=title; result["icon"]="";
+    result["download"]={{"type","deb"},{"package","demo-package"},{"url",url},{"size","42K"}};
+    if (include_md5) result["download"]["md5"]=getenv("FAKE_MD5");
+    if (include_sha256) result["download"]["sha256"]=getenv("FAKE_SHA256");
+    return result;
+}
+static void security_cases() {
+    const fs::path pending=root/"state/pending-package.json";
+    const fs::path registry=root/"registry.json";
+    const json original=load(registry);
+    const std::string original_deb=getenv("FAKE_DEB");
+    auto reset_pending=[](){ fs::remove(root/"state/pending-package.json"); };
+    auto reset_downloads=[](){ fs::remove_all(root/"cache/downloads"); };
+    auto clear_network=[](){ text(root/"cache/network.log",""); };
+    auto log_has_http=[](){
+        std::ifstream input(root/"cache/network.log"); std::string line;
+        while (std::getline(input,line)) if (line.rfind("http://",0)==0) return true;
+        return false;
+    };
+
+    json modified=original;
+    modified["apps"].push_back(custom_app("11111111-1111-4111-8111-111111111111","legacy","Legacy MD5",
+        "https://example.invalid/legacy-demo.deb",true,false));
+    modified["apps"].push_back(custom_app("22222222-2222-4222-8222-222222222222","shaonly","SHA256 only",
+        "https://example.invalid/sha-demo.deb",false,true));
+    modified["apps"].push_back(custom_app("33333333-3333-4333-8333-333333333333","nohash","No hash",
+        "https://example.invalid/nohash-demo.deb",false,false));
+    json badhash=custom_app("44444444-4444-4444-8444-444444444444","badhash","Bad hash",
+        "https://example.invalid/badhash-demo.deb",true,true);
+    badhash["download"]["sha256"]=std::string(64,'z');
+    modified["apps"].push_back(badhash);
+    json badmd5=custom_app("66666666-6666-4666-8666-666666666666","badmd5","Bad MD5",
+        "https://example.invalid/badmd5-demo.deb",true,false);
+    badmd5["download"]["md5"]=std::string(32,'z');
+    modified["apps"].push_back(badmd5);
+    json shastrong=custom_app("88888888-8888-4888-8888-888888888888","shastrong","SHA256 wins",
+        "https://example.invalid/shastrong-demo.deb",true,true);
+    shastrong["download"]["md5"]=std::string(32,'z');
+    modified["apps"].push_back(shastrong);
+    modified["apps"].push_back(custom_app("55555555-5555-4555-8555-555555555555","insecure","Plain HTTP URL",
+        "http://example.invalid/demo.deb",true,true));
+    json http_icon=custom_app("77777777-7777-4777-8777-777777777777","httpicon","HTTP icon",
+        "https://example.invalid/httpicon-demo.deb",true,true);
+    http_icon["icon"]="http://example.invalid/icon.png";
+    modified["apps"].push_back(http_icon);
+    save(registry,modified);
+    CHECK(call({"--set-region","default"}).rc==0);
+    CHECK(call({"--sync"}).rc==0);
+    CHECK(!log_has_http());
+    reset_pending(); reset_downloads(); clear_network();
+
+    // --plan: HTTPS URL and a valid SHA-256/MD5 hash are required.
+    CHECK(call({"--plan","demo"}).rc==0);
+    CHECK(call({"--plan","legacy"}).rc==0);
+    CHECK(call({"--plan","shaonly"}).rc==0);
+    CHECK(call({"--plan","shastrong"}).rc==0);
+    CHECK(call({"--plan","httpicon"}).rc==0);
+    Result nohash_plan=call({"--plan","nohash"});
+    CHECK(nohash_plan.rc!=0&&has(nohash_plan,"package-hash"));
+    Result badhash_plan=call({"--plan","badhash"});
+    CHECK(badhash_plan.rc!=0&&has(badhash_plan,"package-hash"));
+    Result badmd5_plan=call({"--plan","badmd5"});
+    CHECK(badmd5_plan.rc!=0&&has(badmd5_plan,"package-hash"));
+    Result insecure_plan=call({"--plan","insecure"});
+    CHECK(insecure_plan.rc!=0&&has(insecure_plan,"https-url"));
+    CHECK(fs::file_size(root/"cache/network.log")==0);
+
+    // Legacy MD5-only entries still install and record only expected_md5.
+    setenv("FAKE_DPKG_MODE","absent",1);
+    Result legacy=call({"--prepare-package","install","legacy"});
+    CHECK(legacy.rc==0&&has(legacy,"PACKAGE_JOB\tinstall"));
+    json legacy_pending=load(pending);
+    CHECK(legacy_pending.value("expected_md5","")==std::string(getenv("FAKE_MD5")));
+    CHECK(!legacy_pending.contains("expected_sha256"));
+    reset_pending();
+
+    // SHA-256-only entries install with SHA-256 and no MD5 fallback.
+    reset_downloads();
+    Result shaonly=call({"--prepare-package","install","shaonly"});
+    CHECK(shaonly.rc==0&&has(shaonly,"PACKAGE_JOB\tinstall"));
+    json shaonly_pending=load(pending);
+    CHECK(shaonly_pending.value("expected_sha256","")==std::string(getenv("FAKE_SHA256")));
+    CHECK(!shaonly_pending.contains("expected_md5"));
+    reset_pending();
+
+    // A valid SHA-256 wins over a malformed legacy MD5 and is recorded alone.
+    reset_downloads();
+    Result shastrong_result=call({"--prepare-package","install","shastrong"});
+    CHECK(shastrong_result.rc==0&&has(shastrong_result,"PACKAGE_JOB\tinstall"));
+    json shastrong_pending=load(pending);
+    CHECK(shastrong_pending.value("expected_sha256","")==std::string(getenv("FAKE_SHA256")));
+    CHECK(!shastrong_pending.contains("expected_md5"));
+    reset_pending();
+
+    // Missing / malformed hashes and plain HTTP URLs are refused before download.
+    clear_network();
+    for (const char *id : {"nohash","badhash","badmd5","insecure"}) {
+        Result refused=call({"--prepare-package","install",id});
+        CHECK(refused.rc!=0&&!fs::exists(pending));
+    }
+    CHECK(!log_has_http());
+    CHECK(fs::file_size(root/"cache/network.log")==0);
+
+    // Prefer SHA-256: a tampered package fails even when a matching MD5 could
+    // have been supplied by the registry; MD5 fallback reports its own error.
+    text(root/"tampered.deb","tampered deb payload\n");
+    setenv("FAKE_DEB",(root/"tampered.deb").c_str(),1);
+    reset_downloads();
+    Result sha_mismatch=call({"--prepare-package","install","demo"});
+    CHECK(sha_mismatch.rc!=0&&has(sha_mismatch,"SHA-256 mismatch")&&!fs::exists(pending));
+    reset_downloads();
+    Result md5_mismatch=call({"--prepare-package","install","legacy"});
+    CHECK(md5_mismatch.rc!=0&&has(md5_mismatch,"MD5 mismatch")&&!fs::exists(pending));
+    setenv("FAKE_DEB",original_deb.c_str(),1);
+    reset_pending(); reset_downloads(); clear_network();
+
+    save(registry,original);
+    CHECK(call({"--sync"}).rc==0);
+    reset_downloads(); clear_network();
 }
 static void package_stream_cases() {
     using appstore::package_stream::ProgressUpdate;
@@ -693,5 +826,5 @@ int main(int argc,char **argv) {
     optional_metadata_cases();
     cancellation_cases();
 #endif
-    plan_cases();package_stream_cases();package_cases();fs::remove_all(root);std::cout<<"native C++ parity tests passed: "<<checks<<" checks\n";
+    plan_cases();security_cases();package_stream_cases();package_cases();fs::remove_all(root);std::cout<<"native C++ parity tests passed: "<<checks<<" checks\n";
 }

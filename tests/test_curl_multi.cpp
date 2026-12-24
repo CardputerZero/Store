@@ -7,7 +7,9 @@
 // Direct tests for the dedicated libcurl multi worker used by the registry and
 // artwork network layer. A local HTTP server verifies downloads, result order,
 // 4xx/empty-body failures, bounded concurrency and cancellation while a request
-// is already connected but has not received its response yet.
+// is already connected but has not received its response yet. The production
+// entry point is HTTPS-only; the loopback tests use an explicit test-only entry
+// point that permits HTTP initial URLs while still rejecting HTTP redirects.
 
 #include "../main/backend/appstore_curl_multi.hpp"
 
@@ -190,6 +192,13 @@ private:
             // the recv phase, which is exactly the case cancellation must abort.
             ++hang_connections_;
             wait_for_stop(30000);
+        } else if (path == "/redirect-http") {
+            std::ostringstream response;
+            response << "HTTP/1.1 302 Found\r\n"
+                     << "Location: http://127.0.0.1:" << port_ << "/ok2\r\n"
+                     << "Content-Length: 0\r\n"
+                     << "Connection: close\r\n\r\n";
+            send_all(client, response.str());
         } else {
             respond(client, "500 Internal Server Error", "unexpected-path");
         }
@@ -218,7 +227,8 @@ void batch_cases(LocalHttpServer &server, const fs::path &root)
         {server.url("/ok1"), (root / "nested/one.bin").string()},
         {server.url("/ok2"), (root / "two.bin").string()},
     };
-    const std::vector<bool> results = appstore::curl_multi_download_batch(downloads, nullptr, 10);
+    const std::vector<bool> results =
+        appstore::curl_multi_download_batch_allow_http_for_tests(downloads, nullptr, 10);
     CHECK(results.size() == downloads.size());
     CHECK(results[0]);
     CHECK(results[1]);
@@ -227,7 +237,7 @@ void batch_cases(LocalHttpServer &server, const fs::path &root)
     CHECK(!fs::exists(root / "nested/one.bin.tmp"));
     CHECK(!fs::exists(root / "two.bin.tmp"));
 
-    const std::vector<bool> failed = appstore::curl_multi_download_batch(
+    const std::vector<bool> failed = appstore::curl_multi_download_batch_allow_http_for_tests(
         {{server.url("/missing"), (root / "missing.bin").string()},
          {server.url("/empty"), (root / "empty.bin").string()}},
         nullptr, 10);
@@ -247,7 +257,8 @@ void concurrency_cases(LocalHttpServer &server, const fs::path &root)
         downloads.push_back(
             {server.url("/slow"), (root / ("slow-" + std::to_string(index) + ".bin")).string()});
     }
-    const std::vector<bool> results = appstore::curl_multi_download_batch(downloads, nullptr, 10);
+    const std::vector<bool> results =
+        appstore::curl_multi_download_batch_allow_http_for_tests(downloads, nullptr, 10);
     CHECK(results.size() == downloads.size());
     for (bool result : results) CHECK(result);
     CHECK(server.max_concurrency() >= 2);
@@ -259,12 +270,12 @@ void concurrent_submit_cases(LocalHttpServer &server, const fs::path &root)
     std::vector<bool> first;
     std::vector<bool> second;
     std::thread one([&]() {
-        first = appstore::curl_multi_download_batch({{server.url("/ok1"), (root / "submit-one.bin").string()}},
-                                                    nullptr, 10);
+        first = appstore::curl_multi_download_batch_allow_http_for_tests(
+            {{server.url("/ok1"), (root / "submit-one.bin").string()}}, nullptr, 10);
     });
     std::thread two([&]() {
-        second = appstore::curl_multi_download_batch({{server.url("/ok2"), (root / "submit-two.bin").string()}},
-                                                     nullptr, 10);
+        second = appstore::curl_multi_download_batch_allow_http_for_tests(
+            {{server.url("/ok2"), (root / "submit-two.bin").string()}}, nullptr, 10);
     });
     one.join();
     two.join();
@@ -282,8 +293,8 @@ void cancellation_cases(LocalHttpServer &server, const fs::path &root)
     std::chrono::steady_clock::duration total;
     std::thread fetch([&]() {
         const auto started = std::chrono::steady_clock::now();
-        results = appstore::curl_multi_download_batch({{server.url("/hang"), destination.string()}},
-                                                      &cancel, 30);
+        results = appstore::curl_multi_download_batch_allow_http_for_tests(
+            {{server.url("/hang"), destination.string()}}, &cancel, 30);
         total = std::chrono::steady_clock::now() - started;
     });
 
@@ -310,6 +321,27 @@ void cancellation_cases(LocalHttpServer &server, const fs::path &root)
     CHECK(!fs::exists(destination.string() + ".tmp"));
 }
 
+void protocol_cases(LocalHttpServer &server, const fs::path &root)
+{
+    // Production entry point: a plain HTTP initial URL must be refused before
+    // libcurl performs the transfer.
+    std::vector<bool> results = appstore::curl_multi_download_batch(
+        {{server.url("/ok1"), (root / "rejected-http.bin").string()}}, nullptr, 5);
+    CHECK(results.size() == 1);
+    CHECK(!results[0]);
+    CHECK(!fs::exists(root / "rejected-http.bin"));
+    CHECK(!fs::exists(root / "rejected-http.bin.tmp"));
+
+    // Redirects stay HTTPS-only even for the loopback test entry point: an
+    // HTTP 302 to another HTTP URL must fail instead of silently downgrading.
+    results = appstore::curl_multi_download_batch_allow_http_for_tests(
+        {{server.url("/redirect-http"), (root / "redirect-http.bin").string()}}, nullptr, 5);
+    CHECK(results.size() == 1);
+    CHECK(!results[0]);
+    CHECK(!fs::exists(root / "redirect-http.bin"));
+    CHECK(!fs::exists(root / "redirect-http.bin.tmp"));
+}
+
 }  // namespace
 
 int main()
@@ -323,6 +355,7 @@ int main()
         concurrency_cases(server, root);
         concurrent_submit_cases(server, root);
         cancellation_cases(server, root);
+        protocol_cases(server, root);
     }
     fs::remove_all(root);
     std::cout << "curl multi worker tests passed: " << checks << " checks\n";

@@ -53,6 +53,8 @@ struct Worker {
 
 struct BatchJob {
     std::vector<CurlDownload> downloads;
+    // Test-only loopback support; production batches stay HTTPS-only.
+    bool allow_insecure_http = false;
     // The worker only reads this job-owned flag. The waiting caller copies the
     // external cancel atomic into it, so returning at the deadline cannot leave
     // the worker holding a dangling pointer to a caller-owned atomic.
@@ -157,6 +159,43 @@ bool start_entry(CURLM *multi, const BatchJob &job, TransferEntry &entry, size_t
     curl_easy_setopt(entry.easy, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(entry.easy, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(entry.easy, CURLOPT_MAXREDIRS, 5L);
+    // Never downgrade to plain HTTP: production batches restrict both the
+    // initial protocol and redirect targets to HTTPS. The loopback test entry
+    // point may relax only the initial protocol so it can talk to a local HTTP
+    // fixture; redirects stay HTTPS-only there as well.
+    if (!job.allow_insecure_http) {
+#if LIBCURL_VERSION_NUM >= 0x075500
+        if (curl_easy_setopt(entry.easy, CURLOPT_PROTOCOLS_STR, "https") != CURLE_OK) {
+            discard_entry(entry);
+            return false;
+        }
+#else
+        if (curl_easy_setopt(entry.easy, CURLOPT_PROTOCOLS,
+                             static_cast<long>(CURLPROTO_HTTPS)) != CURLE_OK) {
+            discard_entry(entry);
+            return false;
+        }
+#endif
+    }
+#if LIBCURL_VERSION_NUM >= 0x075500
+    if (curl_easy_setopt(entry.easy, CURLOPT_REDIR_PROTOCOLS_STR, "https") != CURLE_OK) {
+        discard_entry(entry);
+        return false;
+    }
+#else
+    if (curl_easy_setopt(entry.easy, CURLOPT_REDIR_PROTOCOLS,
+                         static_cast<long>(CURLPROTO_HTTPS)) != CURLE_OK) {
+        discard_entry(entry);
+        return false;
+    }
+#endif
+    // libcurl verifies TLS by default; set it explicitly so a future option
+    // change cannot silently disable certificate checks.
+    if (curl_easy_setopt(entry.easy, CURLOPT_SSL_VERIFYPEER, 1L) != CURLE_OK ||
+        curl_easy_setopt(entry.easy, CURLOPT_SSL_VERIFYHOST, 2L) != CURLE_OK) {
+        discard_entry(entry);
+        return false;
+    }
     curl_easy_setopt(entry.easy, CURLOPT_USERAGENT, "CardputerZero-AppStore/0.1");
     curl_easy_setopt(entry.easy, CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
     curl_easy_setopt(entry.easy, CURLOPT_TIMEOUT_MS, timeout_ms);
@@ -305,10 +344,9 @@ Worker *worker_instance()
     return worker;
 }
 
-}  // namespace
-
-std::vector<bool> curl_multi_download_batch(const std::vector<CurlDownload> &downloads,
-                                            const std::atomic<bool> *cancel, int timeout_seconds)
+std::vector<bool> download_batch_impl(const std::vector<CurlDownload> &downloads,
+                                      const std::atomic<bool> *cancel, int timeout_seconds,
+                                      bool allow_insecure_http)
 {
     if (downloads.empty()) return {};
     Worker *worker = worker_instance();
@@ -316,6 +354,7 @@ std::vector<bool> curl_multi_download_batch(const std::vector<CurlDownload> &dow
 
     auto job = std::make_shared<BatchJob>();
     job->downloads = downloads;
+    job->allow_insecure_http = allow_insecure_http;
     job->timeout_seconds = std::max(1, timeout_seconds);
     {
         std::lock_guard<std::mutex> lock(worker->queue_mutex);
@@ -348,6 +387,21 @@ std::vector<bool> curl_multi_download_batch(const std::vector<CurlDownload> &dow
     return job->results;
 }
 
+}  // namespace
+
+std::vector<bool> curl_multi_download_batch(const std::vector<CurlDownload> &downloads,
+                                            const std::atomic<bool> *cancel, int timeout_seconds)
+{
+    return download_batch_impl(downloads, cancel, timeout_seconds, false);
+}
+
+std::vector<bool> curl_multi_download_batch_allow_http_for_tests(
+    const std::vector<CurlDownload> &downloads, const std::atomic<bool> *cancel,
+    int timeout_seconds)
+{
+    return download_batch_impl(downloads, cancel, timeout_seconds, true);
+}
+
 bool curl_multi_available()
 {
     Worker *worker = worker_instance();
@@ -358,6 +412,16 @@ bool curl_multi_available()
 
 std::vector<bool> curl_multi_download_batch(const std::vector<CurlDownload> &downloads,
                                             const std::atomic<bool> *cancel, int timeout_seconds)
+{
+    (void)downloads;
+    (void)cancel;
+    (void)timeout_seconds;
+    return {};
+}
+
+std::vector<bool> curl_multi_download_batch_allow_http_for_tests(
+    const std::vector<CurlDownload> &downloads, const std::atomic<bool> *cancel,
+    int timeout_seconds)
 {
     (void)downloads;
     (void)cancel;

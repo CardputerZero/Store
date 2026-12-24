@@ -18,9 +18,10 @@ mkdir -p "$test_root/bin" "$test_root/cache" "$test_root/state" "$test_root/root
 deb="$test_root/demo_1.2.0_arm64.deb"
 printf 'fake deb payload\n' > "$deb"
 md5=$(md5sum "$deb" | cut -d' ' -f1)
+sha256=$(sha256sum "$deb" | cut -d' ' -f1)
 
 cat > "$test_root/registry.json" <<EOF
-{"apps":[{"uuid":"a0d1f132-016d-54f3-9a46-9eda6c93fb0a","share_code":"demo","title":"Demo","version":"1.2.0","review_status":"approved","download":{"type":"deb","package":"demo-package","url":"https://example.invalid/demo.deb","md5":"$md5"},"app":{"applaunch":{"desktop_entry":"applications/demo.desktop","exec":"/usr/bin/demo-package"}}}]}
+{"apps":[{"uuid":"a0d1f132-016d-54f3-9a46-9eda6c93fb0a","share_code":"demo","title":"Demo","version":"1.2.0","review_status":"approved","download":{"type":"deb","package":"demo-package","url":"https://example.invalid/demo.deb","md5":"$md5","sha256":"$sha256"},"app":{"applaunch":{"desktop_entry":"applications/demo.desktop","exec":"/usr/bin/demo-package"}}}]}
 EOF
 
 cat > "$test_root/bin/curl" <<'EOF'
@@ -28,14 +29,20 @@ cat > "$test_root/bin/curl" <<'EOF'
 set -eu
 output=
 url=
+proto=
+redir=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -o) output=$2; shift 2 ;;
+        --proto) proto=$2; shift 2 ;;
+        --proto-redir) redir=$2; shift 2 ;;
         -A|--connect-timeout|--max-time|-C) shift 2 ;;
         -*) shift ;;
         *) url=$1; shift ;;
     esac
 done
+[ "$proto" = "=https" ] || exit 97
+[ "$redir" = "=https" ] || exit 98
 if [ "${FAKE_CURL_FAIL:-0}" = 1 ]; then exit 22; fi
 case "$url" in
     *demo.deb*) cp "$FAKE_DEB" "$output" ;;

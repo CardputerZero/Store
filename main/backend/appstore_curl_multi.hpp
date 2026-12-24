@@ -41,6 +41,14 @@ std::vector<bool> curl_multi_download_batch(const std::vector<CurlDownload> &dow
                                             const std::atomic<bool> *cancel = nullptr,
                                             int timeout_seconds = 30);
 
+// Test-only variant: permits plain HTTP for the initial URL so loopback worker
+// tests can run without a TLS server. Redirects are still restricted to HTTPS.
+// Production code must call curl_multi_download_batch().
+std::vector<bool> curl_multi_download_batch_allow_http_for_tests(
+    const std::vector<CurlDownload> &downloads,
+    const std::atomic<bool> *cancel = nullptr,
+    int timeout_seconds = 30);
+
 // True when the libcurl multi transport is compiled in and its worker is ready.
 bool curl_multi_available();
 

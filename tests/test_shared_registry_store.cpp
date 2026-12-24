@@ -12,6 +12,8 @@
 int main()
 {
     using appstore::SharedRegistryStore;
+    assert(std::string(SharedRegistryStore::kDefaultRegistryUrl) ==
+           "https://cardputer.cc/generated/registry.json");
     std::map<std::string, std::string> values;
     bool saved = false;
     SharedRegistryStore store(

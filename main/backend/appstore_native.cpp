@@ -58,7 +58,7 @@ using json = nlohmann::json;
 namespace fs = std::filesystem;
 using package_stream::apply_child_locale;
 
-constexpr const char *kDefaultUrl = "https://cardputerzero.github.io/generated/registry.json";
+constexpr const char *kDefaultUrl = "https://cardputer.cc/generated/registry.json";
 constexpr const char *kDefaultName = "CardputerZero Hub";
 constexpr const char *kCnUrl = "https://cardputer-zero-repo.oss-cn-shenzhen.aliyuncs.com/packages/cn/registry.json";
 constexpr const char *kCnName = "CardputerZero Hub CN";
@@ -259,14 +259,14 @@ std::string sha1_text(const std::string &value)
     return hex_digest(digest, sizeof(digest));
 }
 
-std::string md5_file(const fs::path &path)
+std::string file_digest(const fs::path &path, const EVP_MD *algorithm, const char *name)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("unable to read download");
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    if (!ctx || EVP_DigestInit_ex(ctx, EVP_md5(), nullptr) != 1) {
+    if (!ctx || EVP_DigestInit_ex(ctx, algorithm, nullptr) != 1) {
         EVP_MD_CTX_free(ctx);
-        throw std::runtime_error("unable to initialize md5 verification");
+        throw std::runtime_error(std::string("unable to initialize ") + name + " verification");
     }
     char buffer[1024 * 1024];
     while (input) {
@@ -274,17 +274,108 @@ std::string md5_file(const fs::path &path)
         if (input.gcount() > 0 &&
             EVP_DigestUpdate(ctx, buffer, static_cast<size_t>(input.gcount())) != 1) {
             EVP_MD_CTX_free(ctx);
-            throw std::runtime_error("unable to update md5 verification");
+            throw std::runtime_error(std::string("unable to update ") + name + " verification");
         }
     }
     unsigned char digest[EVP_MAX_MD_SIZE];
     unsigned int digest_size = 0;
     if (EVP_DigestFinal_ex(ctx, digest, &digest_size) != 1) {
         EVP_MD_CTX_free(ctx);
-        throw std::runtime_error("unable to finish md5 verification");
+        throw std::runtime_error(std::string("unable to finish ") + name + " verification");
     }
     EVP_MD_CTX_free(ctx);
     return hex_digest(digest, digest_size);
+}
+
+std::string md5_file(const fs::path &path)
+{
+    return file_digest(path, EVP_md5(), "md5");
+}
+
+std::string sha256_file(const fs::path &path)
+{
+    return file_digest(path, EVP_sha256(), "sha256");
+}
+
+std::string normalize_hex_digest(std::string value)
+{
+    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return value;
+}
+
+bool valid_hex_digest(const std::string &value, size_t length)
+{
+    return value.size() == length &&
+           std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+               return std::isxdigit(ch) != 0;
+           });
+}
+
+struct PackageDigest {
+    std::string sha256;
+    std::string md5;
+
+    bool any() const { return !sha256.empty() || !md5.empty(); }
+};
+
+// Extract the expected package digest from registry metadata. SHA-256 is
+// preferred; MD5 remains only for registry entries that do not provide SHA-256
+// yet. A malformed hash is rejected instead of silently downgrading.
+PackageDigest package_digest_from_download(const json &download)
+{
+    const std::string sha256 = normalize_hex_digest(field(download.value("sha256", "")));
+    const std::string md5 = normalize_hex_digest(
+        field(download.value("md5", download.value("md5sum", ""))));
+    PackageDigest digest;
+    if (!sha256.empty()) {
+        if (!valid_hex_digest(sha256, 64))
+            throw std::runtime_error("invalid package SHA-256 hash in registry");
+        digest.sha256 = sha256;
+        // SHA-256 is authoritative when present; keep a valid legacy MD5 for
+        // transaction compatibility but never let it override or block SHA-256.
+        if (valid_hex_digest(md5, 32)) digest.md5 = md5;
+        return digest;
+    }
+    if (!md5.empty()) {
+        if (!valid_hex_digest(md5, 32))
+            throw std::runtime_error("invalid package MD5 hash in registry");
+        digest.md5 = md5;
+    }
+    return digest;
+}
+
+PackageDigest package_digest_from_pending(const json &pending)
+{
+    const std::string sha256 = normalize_hex_digest(field(pending.value("expected_sha256", "")));
+    const std::string md5 = normalize_hex_digest(field(pending.value("expected_md5", "")));
+    PackageDigest digest;
+    if (!sha256.empty()) {
+        if (!valid_hex_digest(sha256, 64))
+            throw std::runtime_error("invalid expected SHA-256 hash in pending transaction");
+        digest.sha256 = sha256;
+        if (valid_hex_digest(md5, 32)) digest.md5 = md5;
+        return digest;
+    }
+    if (!md5.empty()) {
+        if (!valid_hex_digest(md5, 32))
+            throw std::runtime_error("invalid expected MD5 hash in pending transaction");
+        digest.md5 = md5;
+    }
+    return digest;
+}
+
+std::string package_digest_name(const PackageDigest &digest)
+{
+    return digest.sha256.empty() ? "MD5" : "SHA-256";
+}
+
+bool package_matches_digest(const fs::path &path, const PackageDigest &digest)
+{
+    if (!digest.sha256.empty()) return sha256_file(path) == digest.sha256;
+    if (!digest.md5.empty()) return md5_file(path) == digest.md5;
+    return false;
 }
 
 std::vector<const char *> argv_view(const std::vector<std::string> &storage)
@@ -445,8 +536,8 @@ json builtin_registry(const std::string &region)
 
 // Auto follows the system timezone name.  Only Chinese IANA zones select the
 // CN mirror; other UTC+08:00 zones (Asia/Singapore, Australia/Perth, ...) keep
-// using GitHub.  The name comes from TZ, /etc/timezone, or /etc/localtime, so no
-// network lookup and no external IP disclosure are needed.
+// using the default registry.  The name comes from TZ, /etc/timezone, or
+// /etc/localtime, so no network lookup and no external IP disclosure are needed.
 std::string trimmed_copy(std::string value)
 {
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.pop_back();
@@ -588,15 +679,42 @@ std::string url_root(const std::string &url)
     return slash == std::string::npos ? url : url.substr(0, slash + 1);
 }
 
+bool starts_with_ascii_case_insensitive(const std::string &value, const char *prefix)
+{
+    size_t index = 0;
+    for (; prefix[index] != '\0'; ++index) {
+        if (index >= value.size()) return false;
+        if (std::tolower(static_cast<unsigned char>(value[index])) !=
+            std::tolower(static_cast<unsigned char>(prefix[index])))
+            return false;
+    }
+    return true;
+}
+
+bool is_https_url(const std::string &url)
+{
+    return starts_with_ascii_case_insensitive(url, "https://");
+}
+
+bool is_http_url(const std::string &url)
+{
+    return starts_with_ascii_case_insensitive(url, "http://");
+}
+
 std::string absolute_url(const std::string &base, const std::string &ref)
 {
-    if (ref.rfind("http://", 0) == 0 || ref.rfind("https://", 0) == 0) return ref;
-    if (!ref.empty() && ref[0] == '/') {
+    if (ref.empty()) return {};
+    if (is_https_url(ref)) return ref;
+    if (is_http_url(ref) || ref.find("://") != std::string::npos) return {};
+    std::string resolved;
+    if (ref[0] == '/') {
         size_t scheme = base.find("://");
         size_t host_end = scheme == std::string::npos ? std::string::npos : base.find('/', scheme + 3);
-        return (host_end == std::string::npos ? base : base.substr(0, host_end)) + ref;
+        resolved = (host_end == std::string::npos ? base : base.substr(0, host_end)) + ref;
+    } else {
+        resolved = url_root(base) + ref;
     }
-    return url_root(base) + ref;
+    return is_https_url(resolved) ? resolved : std::string{};
 }
 
 void update_status(bool running, const std::string &url, const std::string &detail, int percent,
@@ -610,8 +728,14 @@ void update_status(bool running, const std::string &url, const std::string &deta
 void curl_download(const std::string &url, const fs::path &destination, bool resume = false,
                    const std::atomic<bool> *cancel = nullptr, int timeout_seconds = 900)
 {
+    if (!is_https_url(url))
+        throw std::runtime_error("refusing non-HTTPS download URL: " + url);
     fs::create_directories(destination.parent_path());
-    std::vector<std::string> args = {"curl", "-fL", "--connect-timeout", "10", "--max-time", std::to_string(timeout_seconds),
+    std::vector<std::string> args = {"curl", "-fL",
+                                     "--proto", "=https",
+                                     "--proto-redir", "=https",
+                                     "--connect-timeout", "10",
+                                     "--max-time", std::to_string(timeout_seconds),
                                      "-A", "CardputerZero-AppStore/0.1"};
     if (resume) args.insert(args.end(), {"-C", "-"});
     args.insert(args.end(), {"-o", destination.string(), url});
@@ -668,6 +792,8 @@ std::vector<bool> http_download_batch(const std::vector<CurlDownload> &downloads
 
 json request_json(const std::string &url)
 {
+    if (!is_https_url(url))
+        throw std::runtime_error("refusing non-HTTPS registry URL: " + url);
     fs::path temp = cache_dir() / ("request-" + sha1_text(url).substr(0, 16) + ".json.tmp");
     std::error_code ec;
     fs::remove(temp, ec);
@@ -832,6 +958,7 @@ std::string media_cache(const std::string &registry_url, const std::string &ref,
 {
     if (ref.empty()) return "";
     std::string url = absolute_url(registry_site_root(registry_url), ref);
+    if (url.empty()) return "";
     std::string extension = fs::path(url.substr(0, url.find('?'))).extension().string();
     if (extension.empty() || extension.size() > 8) extension = ".png";
     fs::path destination = cache_dir() / folder / (sha1_text(url).substr(0, 16) + extension);
@@ -849,6 +976,7 @@ ArtworkTask artwork_task(const std::string &registry_url, const std::string &ref
                          const std::string &app, bool screenshot)
 {
     std::string media_url = absolute_url(registry_site_root(registry_url), ref);
+    if (media_url.empty()) return {app, screenshot, {}};
     std::string extension = fs::path(media_url.substr(0, media_url.find('?'))).extension().string();
     if (extension.empty() || extension.size() > 8) extension = ".png";
     fs::path destination = cache_dir() / (screenshot ? "screenshots" : "icons") /
@@ -921,6 +1049,7 @@ json sync_registry(const json &source, const json &index)
             else if (assets.contains("icon") && assets["icon"].is_string()) icon = assets["icon"].get<std::string>();
             if (!icon.empty()) {
                 ArtworkTask task = artwork_task(url, icon, app_key(app), false);
+                if (task.download.url.empty()) continue;
                 if (fs::exists(task.download.destination) && fs::file_size(task.download.destination) > 0)
                     record["icons"][task.app] = task.download.destination;
                 else
@@ -1527,8 +1656,17 @@ std::string plan_output(const std::string &id, int &rc)
     if (review(app) != "approved") missing.push_back("review-approved");
     std::string url = download.value("url", "");
     if (url.empty()) missing.push_back("package");
-    else if (download.value("type", "") != "deb" && (url.size() < 4 || url.substr(url.size() - 4) != ".deb")) missing.push_back("deb-only");
-    if (download.value("md5", download.value("md5sum", "")).empty()) missing.push_back("md5");
+    else {
+        if (!is_https_url(url)) missing.push_back("https-url");
+        if (download.value("type", "") != "deb" &&
+            (url.size() < 4 || url.substr(url.size() - 4) != ".deb"))
+            missing.push_back("deb-only");
+    }
+    try {
+        if (!package_digest_from_download(download).any()) missing.push_back("package-hash");
+    } catch (const std::exception &) {
+        missing.push_back("package-hash");
+    }
     if (package_name(app).empty()) missing.push_back("package-name");
     if (access(app_root().c_str(), W_OK) != 0) missing.push_back("root-write");
     std::string missing_text;
@@ -1630,30 +1768,48 @@ std::string prepare_package(const std::string &action, const std::string &id, in
                 throw std::runtime_error("package operation was applied but not finalized; refresh Store to recover it");
             if (action != "uninstall") {
                 const fs::path saved_deb = pending.value("deb_path", "");
-                const std::string expected = download_meta(app).value(
-                    "md5", download_meta(app).value("md5sum", ""));
+                const json download = download_meta(app);
+                PackageDigest digest = package_digest_from_pending(pending);
+                if (!digest.any()) digest = package_digest_from_download(download);
+                if (!digest.any())
+                    throw std::runtime_error("pending package download has no expected hash");
+                const auto apply_digest = [&]() {
+                    if (!digest.sha256.empty()) pending["expected_sha256"] = digest.sha256;
+                    else pending.erase("expected_sha256");
+                    if (!digest.md5.empty()) pending["expected_md5"] = digest.md5;
+                    else pending.erase("expected_md5");
+                };
                 if (saved_deb.empty() || !fs::is_regular_file(saved_deb) ||
-                    expected.empty() || md5_file(saved_deb) != expected) {
-                    const json download = download_meta(app);
+                    !package_matches_digest(saved_deb, digest)) {
                     const std::string url = download.value("url", "");
-                    if (url.empty() || expected.empty())
+                    if (url.empty())
                         throw std::runtime_error("pending package download cannot be recovered from registry metadata");
                     const fs::path destination = deb_path(app);
                     fs::path partial = destination.string() + ".parted";
                     emit(out, "PROGRESS", "download", 0, 0, -1,
                          "Recovering package download");
                     curl_download(url, partial, true, &g_package_cancel);
-                    if (md5_file(partial) != expected) {
+                    if (!package_matches_digest(partial, digest)) {
                         fs::remove(partial);
-                        throw std::runtime_error("recovered package MD5 mismatch");
+                        throw std::runtime_error("recovered package " +
+                                                 package_digest_name(digest) + " mismatch");
                     }
                     fs::rename(partial, destination);
                     if (deb_field(destination, "Package") != pending.value("package", ""))
                         throw std::runtime_error("recovered Debian package name does not match transaction");
                     pending["deb_path"] = destination.string();
-                    pending["expected_md5"] = expected;
+                    apply_digest();
                     pending["expected_package_version"] = deb_field(destination, "Version");
                     write_json(pending_path(), pending);
+                } else {
+                    const std::string stored_sha256 = normalize_hex_digest(
+                        field(pending.value("expected_sha256", "")));
+                    const std::string stored_md5 = normalize_hex_digest(
+                        field(pending.value("expected_md5", "")));
+                    if (stored_sha256 != digest.sha256 || stored_md5 != digest.md5) {
+                        apply_digest();
+                        write_json(pending_path(), pending);
+                    }
                 }
             }
             emit_pending_package_job(out, pending);
@@ -1698,22 +1854,30 @@ std::string prepare_package(const std::string &action, const std::string &id, in
             if (action != "install" && action != "reinstall" && action != "upgrade") throw std::runtime_error("unsupported package action");
             if (review(app) != "approved") throw std::runtime_error("only approved apps can be installed");
             json download = download_meta(app);
-            std::string url = download.value("url", "");
-            std::string expected = download.value("md5", download.value("md5sum", ""));
-            if (url.empty() || expected.empty())
-                throw std::runtime_error("package download URL or MD5 is missing");
+            const std::string url = download.value("url", "");
+            if (url.empty()) throw std::runtime_error("package download URL is missing");
+            if (!is_https_url(url))
+                throw std::runtime_error("refusing non-HTTPS package URL: " + url);
+            const PackageDigest digest = package_digest_from_download(download);
+            if (!digest.any()) throw std::runtime_error("package download hash is missing");
             fs::path destination = deb_path(app);
-            if (!fs::exists(destination) || md5_file(destination) != expected) {
+            if (!fs::exists(destination) || !package_matches_digest(destination, digest)) {
                 fs::path partial = destination.string() + ".parted";
                 emit(out, "PROGRESS", "download", 0, 0, -1, "Downloading package");
                 curl_download(url, partial, true, &g_package_cancel);
                 if (g_package_cancel) throw std::runtime_error("package operation cancelled");
-                if (md5_file(partial) != expected) { fs::remove(partial); throw std::runtime_error("md5 mismatch"); }
+                if (!package_matches_digest(partial, digest)) {
+                    fs::remove(partial);
+                    throw std::runtime_error("package " + package_digest_name(digest) + " mismatch");
+                }
                 fs::rename(partial, destination);
             }
             if (deb_field(destination, "Package") != package) throw std::runtime_error("downloaded deb package name does not match registry metadata");
             pending["deb_path"] = destination.string();
-            pending["expected_md5"] = expected;
+            if (!digest.sha256.empty()) pending["expected_sha256"] = digest.sha256;
+            else pending.erase("expected_sha256");
+            if (!digest.md5.empty()) pending["expected_md5"] = digest.md5;
+            else pending.erase("expected_md5");
             pending["expected_package_version"] = deb_field(destination, "Version");
             write_json(pending_path(), pending);
             emit_pending_package_job(out, pending);
@@ -2335,9 +2499,19 @@ int package_helper(const std::string &action, const std::string &value, bool rei
             std::fflush(stdout);
             if (!fs::is_regular_file(value))
                 throw std::runtime_error("prepared Debian package is missing");
-            const std::string expected_md5 = pending.value("expected_md5", "");
-            if (expected_md5.empty() || md5_file(value) != expected_md5)
-                throw std::runtime_error("prepared Debian package failed MD5 verification");
+            PackageDigest expected = package_digest_from_pending(pending);
+            if (!expected.any()) {
+                // Backward compatibility for transactions created before hashes
+                // were recorded at the top level.
+                expected = package_digest_from_download(
+                    download_meta(pending.value("app_snapshot", json::object())));
+            }
+            if (!expected.any())
+                throw std::runtime_error(
+                    "prepared Debian package failed verification: expected hash is missing");
+            if (!package_matches_digest(value, expected))
+                throw std::runtime_error("prepared Debian package failed " +
+                                         package_digest_name(expected) + " verification");
             if (deb_field(value, "Package") != pending.value("package", "") ||
                 deb_field(value, "Version") != pending.value("expected_package_version", ""))
                 throw std::runtime_error("prepared Debian package metadata changed after preparation");
@@ -2945,6 +3119,7 @@ std::string fetch_screenshots(const std::string &wanted, int &rc)
         json local = json::array();
         for (const auto &ref : string_list(refs)) {
             ArtworkTask task = artwork_task(registry_url, ref, wanted, true);
+            if (task.download.url.empty()) continue;
             bool ok = fs::exists(task.download.destination) &&
                       fs::file_size(task.download.destination) > 0;
             if (!ok) {

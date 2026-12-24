@@ -224,6 +224,8 @@ std::string missing_install_message(const std::string &missing)
 {
     if (missing.find("review-approved") != std::string::npos) return "Only approved apps can install";
     if (missing.find("deb-only") != std::string::npos) return "Only .deb packages are supported";
+    if (missing.find("https-url") != std::string::npos) return "Only HTTPS download URLs are supported";
+    if (missing.find("package-hash") != std::string::npos) return "Registry SHA-256 or MD5 hash is required";
     if (missing.find("md5") != std::string::npos) return "Registry MD5 is required";
     if (missing.find("package-name") != std::string::npos) return "Deb package name is required";
     if (missing.find("package") != std::string::npos) return "Download URL is required";

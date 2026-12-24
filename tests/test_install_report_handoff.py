@@ -1446,6 +1446,7 @@ def probe_pending_json(tx, deb, md5, action="install", package="demo-package",
         "expected_package_version": expected,
         "deb_path": str(deb),
         "expected_md5": md5,
+        "expected_sha256": "0" * 64,
         "app_snapshot": {
             "uuid": E2E.APP_UUID_DEMO,
             "share_code": "demo",
@@ -1479,7 +1480,8 @@ class ProbeHarness:
             sudo_uid="1000", sudo_user="devuser", extra_env=None,
             state_override=None, passwd_home=None, dpkg_fail=False,
             dpkg_result_version=None, exec_mode=None, exec_delay_ms=0,
-            common_env_exclude=None, initial_package_state=None):
+            common_env_exclude=None, initial_package_state=None,
+            rewrite_hashes=True):
         self.counter += 1
         root = self.work_root / "probe-cases" / "{}-{}".format(label, self.counter)
         home = root / "home"
@@ -1489,10 +1491,14 @@ class ProbeHarness:
         deb = root / "demo.deb"
         deb.write_bytes(b"fake deb payload\n")
         md5 = hashlib.md5(deb.read_bytes()).hexdigest()
+        sha256 = hashlib.sha256(deb.read_bytes()).hexdigest()
         if isinstance(pending, dict):
             pending = json.loads(json.dumps(pending))
-            if "expected_md5" in pending:
-                pending["expected_md5"] = md5
+            if rewrite_hashes:
+                if "expected_md5" in pending:
+                    pending["expected_md5"] = md5
+                if "expected_sha256" in pending:
+                    pending["expected_sha256"] = sha256
             if "deb_path" in pending:
                 pending["deb_path"] = str(deb)
         if state_override is None:
@@ -1638,6 +1644,30 @@ def test_helper_notification_probe(probe, work_root):
     check("PACKAGE_HELPER\tinstall\t" in context["output"],
           "success helper output missing PACKAGE_HELPER: " + context["output"])
     check_probe_success_notification(context)
+
+    # SHA-256 is preferred when both hashes are present: a matching MD5 does
+    # not rescue a wrong SHA-256, while a matching SHA-256 is sufficient even
+    # when the legacy MD5 is stale.
+    actual_md5 = hashlib.md5(b"fake deb payload\n").hexdigest()
+    actual_sha256 = hashlib.sha256(b"fake deb payload\n").hexdigest()
+    wrong_sha = base_pending("tx-helper-wrong-sha256")
+    wrong_sha["expected_sha256"] = "0" * 64
+    context = harness.run("wrong-sha256", wrong_sha, rewrite_hashes=False)
+    check(context["process"].returncode != 0 and
+          "SHA-256 verification" in context["output"],
+          "wrong SHA-256 must fail helper even with matching MD5: " + context["output"])
+    stale_md5 = base_pending("tx-helper-stale-md5")
+    stale_md5["expected_md5"] = "0" * 32
+    stale_md5["expected_sha256"] = actual_sha256
+    context = harness.run("stale-md5", stale_md5, rewrite_hashes=False)
+    check(context["process"].returncode == 0,
+          "matching SHA-256 must succeed with stale MD5: " + context["output"])
+    legacy_md5 = base_pending("tx-helper-md5-only")
+    legacy_md5["expected_md5"] = actual_md5
+    del legacy_md5["expected_sha256"]
+    context = harness.run("legacy-md5", legacy_md5)
+    check(context["process"].returncode == 0,
+          "legacy MD5-only pending must still verify: " + context["output"])
 
     # Delayed child is bounded and reaped so install success is unaffected.
     context = harness.run("bounded", base_pending("tx-helper-bounded"),
