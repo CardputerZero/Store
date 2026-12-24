@@ -90,6 +90,16 @@ int main()
     expect_no_upgrade("1:0.0.5~beta1", "1:0.0.5~beta1");
     expect_no_upgrade("0:1.0", "1.0");
     expect_no_upgrade("1.0", "0:1.0");
+    expect_upgrade("10:1.0", "9:1.0");
+    expect_no_upgrade("9:1.0", "10:1.0");
+    expect_upgrade("+4:1.0", "3:1.0");
+    expect_no_upgrade("+4:1.0", "4:1.0");
+    expect_upgrade("0000000001:2.0", "1.0");
+    expect_upgrade("2147483647:2.0", "1.0");
+    expect_no_upgrade("2147483648:2.0", "1.0");
+    expect_no_upgrade(" 1.0 ", "1.0");
+    expect_upgrade(" 2.0 ", "1.0");
+    expect_no_upgrade("2.0", " 2.0 ");
 
     expect_upgrade("0.3.0+m5stack1", "0.3.0");
     expect_no_upgrade("0.3.0", "0.3.0+m5stack1");
@@ -117,6 +127,8 @@ int main()
     expect_no_upgrade("1.0", "v1.0");
     expect_no_upgrade(":1.0", "1.0");
     expect_no_upgrade("1a:2.0", "1.0");
+    expect_no_upgrade("1:", "1.0");
+    expect_no_upgrade("-1.0", "1.0");
     expect_no_upgrade("1.0-", "1.0");
     expect_no_upgrade("1.0", "1.0-");
     expect_no_upgrade("1:1.0-2:3", "1.0");

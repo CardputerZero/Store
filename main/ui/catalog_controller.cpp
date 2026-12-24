@@ -31,7 +31,7 @@ StoreApp *CatalogController::ensure_selected()
     if ((category == "Installed" || category == "Updates") &&
         !session_.catalog.apps().empty()) return nullptr;
     if (!session_.catalog.apps().empty() &&
-        session_.catalog.current_category_name() != "Installed") {
+        category != "Installed" && category != "Updates") {
         session_.catalog.select_default_category();
         session_.catalog.rebuild_visible();
         session_.catalog.selected_index() = 0;
@@ -156,7 +156,12 @@ void CatalogController::apply_summary(const SummaryData &summary)
         session_.catalog.select_default_category();
     }
     session_.catalog.rebuild_visible();
-    select_visible_app_by_id(previous_id);
+    if (!select_visible_app_by_id(previous_id) && previous_category == "Updates" &&
+        !previous_id.empty()) {
+        session_.catalog.select_default_category();
+        session_.catalog.rebuild_visible();
+        select_visible_app_by_id(previous_id);
+    }
     if (summary.saw_meta) session_.package_running = summary.package_running;
     if (!summary.warning.empty()) {
         session_.status.value() = one_line(summary.warning, 54);

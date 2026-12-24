@@ -128,17 +128,33 @@ bool valid_debian_version_chars(const std::string &value)
     return true;
 }
 
+bool valid_debian_epoch(const std::string &epoch)
+{
+    size_t start = 0;
+    while (start < epoch.size() && epoch[start] == '0') ++start;
+    const size_t digits = epoch.size() - start;
+    if (digits != 10) return digits < 10;
+    return epoch.compare(start, digits, "2147483647") <= 0;
+}
+
 bool parse_debian_version(const std::string &value, DebianVersion &out)
 {
-    if (value.empty() || !valid_debian_version_chars(value)) return false;
-    std::string rest = value;
+    size_t start = 0;
+    size_t end = value.size();
+    while (start < end && std::isspace(static_cast<unsigned char>(value[start]))) ++start;
+    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1]))) --end;
+    if (start == end) return false;
+    std::string rest = value.substr(start, end - start);
+    if (!valid_debian_version_chars(rest)) return false;
     const size_t colon = rest.find(':');
     if (colon != std::string::npos) {
         out.epoch = rest.substr(0, colon);
+        if (!out.epoch.empty() && out.epoch.front() == '+') out.epoch.erase(out.epoch.begin());
         if (out.epoch.empty()) return false;
         for (unsigned char ch : out.epoch) {
             if (!std::isdigit(ch)) return false;
         }
+        if (!valid_debian_epoch(out.epoch)) return false;
         rest = rest.substr(colon + 1);
     } else {
         out.epoch = "0";

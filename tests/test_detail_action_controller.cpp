@@ -29,7 +29,7 @@ bool can_reinstall_app(const StoreApp &app) { return app.installable && app.inst
 bool can_upgrade_app(const StoreApp &app)
 {
     return app.installable && app.installed && !app.installed_version.empty() &&
-           app.version != app.installed_version;
+           app.version > app.installed_version;
 }
 std::string backend_error_message(const std::string &output) { return output; }
 

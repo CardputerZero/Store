@@ -507,11 +507,14 @@ On the home screen, use `Z/C` (left/right) to change category and `F/X` (up/down
 to select an app. Categories include All, Installed, Updates, and the registry's
 app categories; there is no Recommended category. Installed filters catalog apps
 by their actual package installation state and refreshes after package
-operations. Updates filters catalog apps that are installed and have a higher
-catalog version, compared with Debian version ordering (`dpkg --compare-versions`
-semantics). Missing or invalid Debian versions never show as updates. Both
+operations. Updates filters catalog apps that are installed, approved, and installable and
+have a higher catalog version, using Debian version ordering (leading and
+trailing whitespace is ignored). Missing or invalid Debian versions never show
+as updates. Both
 Installed and Updates are hidden when empty; removing the last installed app or
-updating the last updatable app returns the selection to All. Long names bounce
+updating the last updatable app returns the selection to All. Updating an app
+that leaves Updates while other updates remain also returns to All with that
+app selected. Long names bounce
 like the selected APPLaunch title: they
 pause for two seconds, scroll horizontally at 40 pixels per second to the end,
 pause again, and scroll back. Status-bar updates keep the current reading
