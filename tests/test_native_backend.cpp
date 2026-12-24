@@ -92,6 +92,7 @@ static void fixture() {
     fs::create_directories(root/"bin"); fs::create_directories(root/"state"); fs::create_directories(root/"cache"); fs::create_directories(root/"root/applications");
     text(root/"demo.deb", "fake deb payload\n");
     std::string cmd="md5sum '"+(root/"demo.deb").string()+"'"; FILE *p=popen(cmd.c_str(),"r"); char md5[40]={}; CHECK(fgets(md5,sizeof(md5),p)); pclose(p); md5[32]=0; setenv("FAKE_MD5",md5,1);
+    cmd="sha256sum '"+(root/"demo.deb").string()+"'"; FILE *s=popen(cmd.c_str(),"r"); char sha256[80]={}; CHECK(fgets(sha256,sizeof(sha256),s)); pclose(s); sha256[64]=0; setenv("FAKE_SHA256",sha256,1);
     save(root/"registry.json", {{"apps",{app("a0d1f132-016d-54f3-9a46-9eda6c93fb0a","approved"),app("7b3f9c2e-5a14-4d8b-9e61-0c4a2f8d7b13","pending")}}});
     text(root/"bin/curl", R"(#!/bin/sh
 set -eu; out=; url=
@@ -685,6 +686,130 @@ static void package_cases() {
     CHECK(idle_status.rc==0&&has(idle_status,"PACKAGE_IDLE")&&!has(idle_status,"PACKAGE_RUNNING"));
     CHECK(call({"--install","demo"}).rc!=0); CHECK(has(call({"--package-helper","install"}),"package helper requires root"));
 }
+static void sha256_cases() {
+    const std::string id="a0d1f132-016d-54f3-9a46-9eda6c93fb0a";
+    const std::string sha256=getenv("FAKE_SHA256");
+    const std::string md5=getenv("FAKE_MD5");
+    const fs::path pending=root/"state/pending-package.json";
+    const json base=load(root/"registry.json");
+    const json base_download=base["apps"][0]["download"];
+    auto use_download=[&](const json &download) {
+        json registry=base; registry["apps"][0]["download"]=download;
+        save(root/"registry.json",registry);
+        CHECK(call({"--sync"}).rc==0);
+    };
+    auto reset_state=[&]() {
+        fs::remove(pending);
+        fs::remove_all(root/"cache/downloads");
+        unsetenv("FAKE_CURL_FAIL"); unsetenv("FAKE_VERSION");
+        setenv("FAKE_DPKG_MODE","absent",1);
+    };
+    reset_state();
+    json download=base_download; download.erase("md5"); download["sha256"]=sha256;
+    use_download(download);
+    CHECK(call({"--plan","demo"}).rc==0);
+    Result prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&!tx(prep).empty()&&fs::exists(pending));
+    json saved=load(pending);
+    CHECK(saved.value("expected_sha256","")==sha256&&!saved.contains("expected_md5"));
+    fs::remove(pending);
+    setenv("FAKE_CURL_FAIL","1",1);
+    Result cached=call({"--prepare-package","install","demo"});
+    CHECK(cached.rc==0&&fs::exists(pending));
+    unsetenv("FAKE_CURL_FAIL"); fs::remove(pending);
+
+    reset_state();
+    download=base_download; download["md5"]=std::string(32,'0'); download["sha256"]=sha256;
+    use_download(download);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    saved=load(pending);
+    CHECK(saved.value("expected_sha256","")==sha256&&saved.value("expected_md5","")==std::string(32,'0'));
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]=std::string(64,'0');
+    use_download(download);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"SHA-256 mismatch"));
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]="not-a-sha256";
+    use_download(download);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"SHA-256 mismatch"));
+
+    reset_state();
+    download=base_download; download.erase("md5"); download.erase("sha256");
+    use_download(download);
+    Result plan=call({"--plan","demo"});
+    CHECK(plan.rc!=0&&has(plan,"\tchecksum"));
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is missing"));
+
+    reset_state();
+    use_download(download);
+    fs::create_directories(root/"cache/downloads");
+    json no_checksum_pending=pending_job("recover-no-checksum");
+    no_checksum_pending["deb_path"]=(root/"cache/downloads/missing-demo.deb").string();
+    save(pending,no_checksum_pending);
+    Result unrecoverable=call({"--prepare-package","install","demo"});
+    CHECK(unrecoverable.rc!=0&&has(unrecoverable,"pending package download cannot be recovered from registry metadata"));
+    CHECK(fs::exists(pending));
+    fs::remove(pending);
+
+    reset_state();
+    use_download(base_download);
+    CHECK(call({"--plan","demo"}).rc==0);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    saved=load(pending);
+    CHECK(saved.value("expected_md5","")==md5&&!saved.contains("expected_sha256"));
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download.erase("md5"); download["sha256"]=sha256;
+    use_download(download);
+    fs::create_directories(root/"cache/downloads");
+    json recovering=pending_job("recover-sha256");
+    recovering["deb_path"]=(root/"cache/downloads/missing-demo.deb").string();
+    save(pending,recovering);
+    Result recovered=call({"--prepare-package","install","demo"});
+    CHECK(recovered.rc==0&&tx(recovered)=="recover-sha256");
+    saved=load(pending);
+    CHECK(saved.value("expected_sha256","")==sha256);
+    CHECK(fs::is_regular_file(saved.value("deb_path","")));
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]=std::string(64,'0');
+    use_download(download);
+    fs::create_directories(root/"cache/downloads");
+    recovering=pending_job("recover-mismatch");
+    recovering["deb_path"]=(root/"cache/downloads/missing-demo.deb").string();
+    save(pending,recovering);
+    Result mismatch=call({"--prepare-package","install","demo"});
+    CHECK(mismatch.rc!=0&&has(mismatch,"recovered package SHA-256 mismatch"));
+    CHECK(fs::exists(pending));
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download["md5"]=md5; download["sha256"]=sha256;
+    use_download(download);
+    fs::create_directories(root/"cache/downloads");
+    fs::copy_file(root/"demo.deb",root/"cache/downloads/cached-demo.deb",fs::copy_options::overwrite_existing);
+    json legacy=pending_job("legacy-md5");
+    legacy["expected_md5"]=md5;
+    save(pending,legacy);
+    Result upgraded=call({"--prepare-package","install","demo"});
+    CHECK(upgraded.rc==0&&tx(upgraded)=="legacy-md5");
+    saved=load(pending);
+    CHECK(saved.value("expected_sha256","")==sha256&&saved.value("expected_md5","")==md5);
+    fs::remove(pending);
+
+    reset_state();
+    use_download(base_download);
+}
 int main(int argc,char **argv) {
     CHECK(argc==2); binary=fs::absolute(argv[1]); char t[]="/tmp/appstore-cpp-parity.XXXXXX"; char *p=mkdtemp(t);CHECK(p);root=p;
     fixture();registry_cases();source_selection_cases();region_detection_cases();
@@ -693,5 +818,5 @@ int main(int argc,char **argv) {
     optional_metadata_cases();
     cancellation_cases();
 #endif
-    plan_cases();package_stream_cases();package_cases();fs::remove_all(root);std::cout<<"native C++ parity tests passed: "<<checks<<" checks\n";
+    plan_cases();package_stream_cases();package_cases();sha256_cases();fs::remove_all(root);std::cout<<"native C++ parity tests passed: "<<checks<<" checks\n";
 }

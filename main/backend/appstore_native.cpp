@@ -259,14 +259,21 @@ std::string sha1_text(const std::string &value)
     return hex_digest(digest, sizeof(digest));
 }
 
-std::string md5_file(const fs::path &path)
+struct DownloadChecksum {
+    const EVP_MD *algorithm = nullptr;
+    std::string name;
+    std::string expected;
+    bool empty() const { return algorithm == nullptr || expected.empty(); }
+};
+
+std::string file_digest(const fs::path &path, const EVP_MD *algorithm, const std::string &name)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("unable to read download");
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    if (!ctx || EVP_DigestInit_ex(ctx, EVP_md5(), nullptr) != 1) {
+    if (!ctx || EVP_DigestInit_ex(ctx, algorithm, nullptr) != 1) {
         EVP_MD_CTX_free(ctx);
-        throw std::runtime_error("unable to initialize md5 verification");
+        throw std::runtime_error("unable to initialize " + name + " verification");
     }
     char buffer[1024 * 1024];
     while (input) {
@@ -274,17 +281,50 @@ std::string md5_file(const fs::path &path)
         if (input.gcount() > 0 &&
             EVP_DigestUpdate(ctx, buffer, static_cast<size_t>(input.gcount())) != 1) {
             EVP_MD_CTX_free(ctx);
-            throw std::runtime_error("unable to update md5 verification");
+            throw std::runtime_error("unable to update " + name + " verification");
         }
     }
     unsigned char digest[EVP_MAX_MD_SIZE];
     unsigned int digest_size = 0;
     if (EVP_DigestFinal_ex(ctx, digest, &digest_size) != 1) {
         EVP_MD_CTX_free(ctx);
-        throw std::runtime_error("unable to finish md5 verification");
+        throw std::runtime_error("unable to finish " + name + " verification");
     }
     EVP_MD_CTX_free(ctx);
     return hex_digest(digest, digest_size);
+}
+
+DownloadChecksum download_checksum(const json &download)
+{
+    const std::string sha256 = download.value("sha256", "");
+    if (!sha256.empty()) return {EVP_sha256(), "SHA-256", sha256};
+    const std::string md5 = download.value("md5", download.value("md5sum", ""));
+    if (!md5.empty()) return {EVP_md5(), "MD5", md5};
+    return {};
+}
+
+DownloadChecksum pending_checksum(const json &pending)
+{
+    const std::string sha256 = pending.value("expected_sha256", "");
+    if (!sha256.empty()) return {EVP_sha256(), "SHA-256", sha256};
+    const std::string md5 = pending.value("expected_md5", "");
+    if (!md5.empty()) return {EVP_md5(), "MD5", md5};
+    return {};
+}
+
+bool verify_file_checksum(const fs::path &path, const DownloadChecksum &checksum)
+{
+    return !checksum.empty() && file_digest(path, checksum.algorithm, checksum.name) == checksum.expected;
+}
+
+void write_pending_checksums(json &pending, const json &download)
+{
+    const std::string sha256 = download.value("sha256", "");
+    const std::string md5 = download.value("md5", download.value("md5sum", ""));
+    if (!sha256.empty()) pending["expected_sha256"] = sha256;
+    else pending.erase("expected_sha256");
+    if (!md5.empty()) pending["expected_md5"] = md5;
+    else pending.erase("expected_md5");
 }
 
 std::vector<const char *> argv_view(const std::vector<std::string> &storage)
@@ -1528,7 +1568,7 @@ std::string plan_output(const std::string &id, int &rc)
     std::string url = download.value("url", "");
     if (url.empty()) missing.push_back("package");
     else if (download.value("type", "") != "deb" && (url.size() < 4 || url.substr(url.size() - 4) != ".deb")) missing.push_back("deb-only");
-    if (download.value("md5", download.value("md5sum", "")).empty()) missing.push_back("md5");
+    if (download_checksum(download).empty()) missing.push_back("checksum");
     if (package_name(app).empty()) missing.push_back("package-name");
     if (access(app_root().c_str(), W_OK) != 0) missing.push_back("root-write");
     std::string missing_text;
@@ -1630,30 +1670,36 @@ std::string prepare_package(const std::string &action, const std::string &id, in
                 throw std::runtime_error("package operation was applied but not finalized; refresh Store to recover it");
             if (action != "uninstall") {
                 const fs::path saved_deb = pending.value("deb_path", "");
-                const std::string expected = download_meta(app).value(
-                    "md5", download_meta(app).value("md5sum", ""));
+                const json download = download_meta(app);
+                const DownloadChecksum checksum = download_checksum(download);
                 if (saved_deb.empty() || !fs::is_regular_file(saved_deb) ||
-                    expected.empty() || md5_file(saved_deb) != expected) {
-                    const json download = download_meta(app);
+                    !verify_file_checksum(saved_deb, checksum)) {
                     const std::string url = download.value("url", "");
-                    if (url.empty() || expected.empty())
+                    if (url.empty() || checksum.empty())
                         throw std::runtime_error("pending package download cannot be recovered from registry metadata");
                     const fs::path destination = deb_path(app);
                     fs::path partial = destination.string() + ".parted";
                     emit(out, "PROGRESS", "download", 0, 0, -1,
                          "Recovering package download");
                     curl_download(url, partial, true, &g_package_cancel);
-                    if (md5_file(partial) != expected) {
+                    if (!verify_file_checksum(partial, checksum)) {
                         fs::remove(partial);
-                        throw std::runtime_error("recovered package MD5 mismatch");
+                        throw std::runtime_error("recovered package " + checksum.name + " mismatch");
                     }
                     fs::rename(partial, destination);
                     if (deb_field(destination, "Package") != pending.value("package", ""))
                         throw std::runtime_error("recovered Debian package name does not match transaction");
                     pending["deb_path"] = destination.string();
-                    pending["expected_md5"] = expected;
+                    write_pending_checksums(pending, download);
                     pending["expected_package_version"] = deb_field(destination, "Version");
                     write_json(pending_path(), pending);
+                } else {
+                    json updated = pending;
+                    write_pending_checksums(updated, download);
+                    if (updated != pending) {
+                        pending = updated;
+                        write_json(pending_path(), pending);
+                    }
                 }
             }
             emit_pending_package_job(out, pending);
@@ -1699,21 +1745,24 @@ std::string prepare_package(const std::string &action, const std::string &id, in
             if (review(app) != "approved") throw std::runtime_error("only approved apps can be installed");
             json download = download_meta(app);
             std::string url = download.value("url", "");
-            std::string expected = download.value("md5", download.value("md5sum", ""));
-            if (url.empty() || expected.empty())
-                throw std::runtime_error("package download URL or MD5 is missing");
+            const DownloadChecksum checksum = download_checksum(download);
+            if (url.empty() || checksum.empty())
+                throw std::runtime_error("package download URL or checksum is missing");
             fs::path destination = deb_path(app);
-            if (!fs::exists(destination) || md5_file(destination) != expected) {
+            if (!fs::exists(destination) || !verify_file_checksum(destination, checksum)) {
                 fs::path partial = destination.string() + ".parted";
                 emit(out, "PROGRESS", "download", 0, 0, -1, "Downloading package");
                 curl_download(url, partial, true, &g_package_cancel);
                 if (g_package_cancel) throw std::runtime_error("package operation cancelled");
-                if (md5_file(partial) != expected) { fs::remove(partial); throw std::runtime_error("md5 mismatch"); }
+                if (!verify_file_checksum(partial, checksum)) {
+                    fs::remove(partial);
+                    throw std::runtime_error(checksum.name + " mismatch");
+                }
                 fs::rename(partial, destination);
             }
             if (deb_field(destination, "Package") != package) throw std::runtime_error("downloaded deb package name does not match registry metadata");
             pending["deb_path"] = destination.string();
-            pending["expected_md5"] = expected;
+            write_pending_checksums(pending, download);
             pending["expected_package_version"] = deb_field(destination, "Version");
             write_json(pending_path(), pending);
             emit_pending_package_job(out, pending);
@@ -2335,9 +2384,11 @@ int package_helper(const std::string &action, const std::string &value, bool rei
             std::fflush(stdout);
             if (!fs::is_regular_file(value))
                 throw std::runtime_error("prepared Debian package is missing");
-            const std::string expected_md5 = pending.value("expected_md5", "");
-            if (expected_md5.empty() || md5_file(value) != expected_md5)
-                throw std::runtime_error("prepared Debian package failed MD5 verification");
+            const DownloadChecksum checksum = pending_checksum(pending);
+            if (checksum.empty())
+                throw std::runtime_error("prepared Debian package checksum is missing");
+            if (!verify_file_checksum(value, checksum))
+                throw std::runtime_error("prepared Debian package failed " + checksum.name + " verification");
             if (deb_field(value, "Package") != pending.value("package", "") ||
                 deb_field(value, "Version") != pending.value("expected_package_version", ""))
                 throw std::runtime_error("prepared Debian package metadata changed after preparation");

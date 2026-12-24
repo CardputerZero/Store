@@ -1639,6 +1639,43 @@ def test_helper_notification_probe(probe, work_root):
           "success helper output missing PACKAGE_HELPER: " + context["output"])
     check_probe_success_notification(context)
 
+    sha256 = hashlib.sha256(b"fake deb payload\n").hexdigest()
+
+    def sha256_pending(tx, expected=None):
+        pending = probe_pending_json(tx, work_root / "placeholder.deb", "0" * 32)
+        pending.pop("expected_md5")
+        pending["expected_sha256"] = expected or sha256
+        return pending
+
+    context = harness.run("sha256-success", sha256_pending("tx-sha256-success"))
+    check(context["process"].returncode == 0,
+          "sha256-success helper failed: " + context["output"])
+    check("PACKAGE_HELPER\tinstall\t" in context["output"],
+          "sha256-success helper output missing PACKAGE_HELPER: " + context["output"])
+    pending = json.loads(context["pending_path"].read_text(encoding="utf-8"))
+    check(pending.get("helper_completed") is True,
+          "sha256-success helper must persist helper_completed")
+
+    context = harness.run("sha256-mismatch",
+                          base_pending("tx-sha256-mismatch", extra={"expected_sha256": "0" * 64}))
+    check(context["process"].returncode != 0,
+          "mismatched SHA-256 must fail even when MD5 matches")
+    check("SHA-256 verification" in context["output"],
+          "mismatched SHA-256 error missing: " + context["output"])
+    check(not Path(context["dpkg_log"]).exists(),
+          "mismatched SHA-256 must not run the package manager")
+    if Path(context["pending_path"]).exists():
+        pending = json.loads(Path(context["pending_path"]).read_text(encoding="utf-8"))
+        check(not pending.get("helper_completed", False),
+              "mismatched SHA-256 must not persist helper_completed")
+
+    missing = probe_pending_json("tx-missing-checksum", work_root / "placeholder.deb", "0" * 32)
+    missing.pop("expected_md5")
+    context = harness.run("missing-checksum", missing)
+    check(context["process"].returncode != 0, "missing checksum must fail helper")
+    check("checksum is missing" in context["output"],
+          "missing checksum error missing: " + context["output"])
+
     # Delayed child is bounded and reaped so install success is unaffected.
     context = harness.run("bounded", base_pending("tx-helper-bounded"),
                           exec_mode="delay", exec_delay_ms=5000)

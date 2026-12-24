@@ -342,6 +342,18 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
     -I"$sdk_root/github_source/eventpp/include" \
     -isystem "$sdk_root/components/utilities/include" \
     "$(dirname "$0")/../main/interface/appstore_client.cpp"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$(dirname "$0")/../main/interface" -I"$(dirname "$0")/../main/backend" \
+    -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/ui" \
+    -I"$ext_components_path/cp0_lvgl/include" \
+    -I"$sdk_root/github_source/eventpp/include" \
+    -isystem "$sdk_root/components/utilities/include" \
+    "$(dirname "$0")/test_install_messages.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_client.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_text.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_protocol.cpp" \
+    -o "$build_dir/test_install_messages"
+"$build_dir/test_install_messages"
 install_report_wrap_flags=""
 if [ -n "$install_report_test_flags" ]; then
     install_report_wrap_flags="-Wl,--wrap=curl_easy_init -Wl,--wrap=curl_easy_cleanup -Wl,--wrap=curl_slist_append -Wl,--wrap=curl_slist_free_all -Wl,--wrap=curl_easy_setopt -Wl,--wrap=curl_multi_init -Wl,--wrap=curl_multi_cleanup -Wl,--wrap=curl_multi_add_handle -Wl,--wrap=curl_multi_perform -Wl,--wrap=curl_multi_poll"
