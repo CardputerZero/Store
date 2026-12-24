@@ -26,7 +26,8 @@ std::vector<std::string> wrap_display_text(std::string text, int)
 bool can_install_app(const StoreApp &app) { return app.installable; }
 bool can_upgrade_app(const StoreApp &app)
 {
-    return app.installable && app.installed && app.version != app.installed_version;
+    return app.installable && app.installed && !app.installed_version.empty() &&
+           app.version != app.installed_version;
 }
 std::string review_label(const StoreApp &app) { return app.review_status; }
 std::string job_action_label(const std::string &action)
@@ -114,6 +115,13 @@ int main()
     catalog = factory.catalog(100, 6000);
     assert(catalog.show_empty && catalog.empty_message == "No installed apps");
     assert(!catalog.update_available);
+    session.catalog.categories().push_back("Updates");
+    session.catalog.select_category_by_name("Updates");
+    session.catalog.rebuild_visible();
+    catalog = factory.catalog(100, 6000);
+    assert(catalog.show_empty && catalog.empty_message == "No updates available");
+    session.catalog.select_category_by_name("Installed");
+    session.catalog.rebuild_visible();
     app.installed = true;
 
     app.name = "Line one\nLine two";

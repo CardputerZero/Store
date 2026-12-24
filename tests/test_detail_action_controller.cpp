@@ -28,7 +28,8 @@ bool can_install_app(const StoreApp &app) { return app.installable; }
 bool can_reinstall_app(const StoreApp &app) { return app.installable && app.installed; }
 bool can_upgrade_app(const StoreApp &app)
 {
-    return app.installable && app.installed && app.version != app.installed_version;
+    return app.installable && app.installed && !app.installed_version.empty() &&
+           app.version != app.installed_version;
 }
 std::string backend_error_message(const std::string &output) { return output; }
 
@@ -101,6 +102,13 @@ int main()
     assert(session.confirmation.lines()[0] == "Delete Demo");
     controller.cancel_confirmation();
     assert(session.screen == Screen::Detail && session.confirmation.action().empty());
+
+    session.catalog.selected_app()->installed_version = session.catalog.selected_app()->version;
+    controller.upgrade(session.catalog.selected_app());
+    assert(session.status.value() == "Already latest");
+    assert(session.screen == Screen::Detail);
+    session.catalog.selected_app()->installed_version = "1.0";
+    session.status.value().clear();
 
     for (const auto origin : {Screen::Home, Screen::Detail}) {
         session.screen = origin;

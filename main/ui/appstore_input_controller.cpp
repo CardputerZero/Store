@@ -190,7 +190,7 @@ void AppStoreInputController::handle(const AppStoreKeyEvent &key, uint32_t now)
                 else if (app && !app->installed && appstore::can_install_app(*app))
                     detail_.install(app);
             } else if (matches(key, '7', KEY_7)) {
-                if (app && appstore::can_upgrade_app(*app)) detail_.upgrade(app);
+                if (app) detail_.upgrade(app);
             } else if (matches(key, '8', KEY_8)) {
                 if (app && app->installed) detail_.remove(app);
             }
@@ -199,9 +199,8 @@ void AppStoreInputController::handle(const AppStoreKeyEvent &key, uint32_t now)
                     detail_.start_confirmation(app->installed ? "reinstall" : "install");
                 else
                     session_.status.value() = "Only approved apps can install";
-            } else if (app && app->installed && appstore::can_install_app(*app) &&
-                       matches(key, 'u', KEY_U))
-                detail_.start_confirmation("upgrade");
+            } else if (app && matches(key, 'u', KEY_U))
+                detail_.upgrade(app);
             else if (app && app->installed && matches(key, 'd', KEY_D))
                 detail_.start_confirmation("uninstall");
             break;

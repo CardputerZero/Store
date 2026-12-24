@@ -47,6 +47,18 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$(dirname "$0")/../main/interface/appstore_text.cpp" \
     -o "$build_dir/test_catalog_controller"
 "$build_dir/test_catalog_controller"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$(dirname "$0")/../main/interface" -I"$(dirname "$0")/../main/backend" \
+    -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/ui" \
+    -I"$ext_components_path/cp0_lvgl/include" \
+    -I"${CARDPUTERZERO_SDK_PATH:-$ext_components_path/../SDK}/github_source/eventpp/include" \
+    -isystem "${CARDPUTERZERO_SDK_PATH:-$ext_components_path/../SDK}/components/utilities/include" \
+    "$(dirname "$0")/test_update_checker.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_client.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_text.cpp" \
+    "$(dirname "$0")/../main/interface/appstore_protocol.cpp" \
+    -o "$build_dir/test_update_checker"
+"$build_dir/test_update_checker"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$(dirname "$0")/test_status_message_state.cpp" \
     "$(dirname "$0")/../main/ui/status_message_state.cpp" \

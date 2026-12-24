@@ -113,21 +113,126 @@ size_t utf8_char_len(unsigned char ch)
     return 1;
 }
 
-std::string normalized_version(std::string value)
+struct DebianVersion {
+    std::string epoch;
+    std::string upstream;
+    std::string revision;
+};
+
+bool valid_debian_version_chars(const std::string &value)
 {
-    value = trim(value);
-    if (!value.empty() && (value[0] == 'v' || value[0] == 'V')) value.erase(value.begin());
-    for (char &ch : value) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return value;
+    for (unsigned char ch : value) {
+        if (!std::isalnum(ch) && ch != '.' && ch != '+' && ch != '-' && ch != '~' && ch != ':')
+            return false;
+    }
+    return true;
 }
 
-bool versions_match(const std::string &available, const std::string &installed)
+bool parse_debian_version(const std::string &value, DebianVersion &out)
 {
-    std::string a = normalized_version(available);
-    std::string b = normalized_version(installed);
-    if (a.empty() || b.empty()) return false;
-    if (a == b) return true;
-    return b.rfind(a + "-", 0) == 0 || b.rfind(a + "+", 0) == 0;
+    if (value.empty() || !valid_debian_version_chars(value)) return false;
+    std::string rest = value;
+    const size_t colon = rest.find(':');
+    if (colon != std::string::npos) {
+        out.epoch = rest.substr(0, colon);
+        if (out.epoch.empty()) return false;
+        for (unsigned char ch : out.epoch) {
+            if (!std::isdigit(ch)) return false;
+        }
+        rest = rest.substr(colon + 1);
+    } else {
+        out.epoch = "0";
+    }
+    if (rest.empty()) return false;
+    const size_t dash = rest.rfind('-');
+    if (dash != std::string::npos) {
+        out.upstream = rest.substr(0, dash);
+        out.revision = rest.substr(dash + 1);
+        if (out.upstream.empty() || out.revision.empty() ||
+            out.revision.find(':') != std::string::npos) return false;
+    } else {
+        out.upstream = rest;
+        out.revision.clear();
+    }
+    return std::isdigit(static_cast<unsigned char>(out.upstream.front())) != 0;
+}
+
+int compare_decimal_strings(std::string left, std::string right)
+{
+    size_t left_start = 0;
+    while (left_start < left.size() && left[left_start] == '0') ++left_start;
+    size_t right_start = 0;
+    while (right_start < right.size() && right[right_start] == '0') ++right_start;
+    const size_t left_size = left.size() - left_start;
+    const size_t right_size = right.size() - right_start;
+    if (left_size != right_size) return left_size < right_size ? -1 : 1;
+    for (size_t index = 0; index < left_size; ++index) {
+        const char left_ch = left[left_start + index];
+        const char right_ch = right[right_start + index];
+        if (left_ch != right_ch) return left_ch < right_ch ? -1 : 1;
+    }
+    return 0;
+}
+
+int debian_char_order(unsigned char ch)
+{
+    if (ch == 0 || std::isdigit(ch)) return 0;
+    if (ch == '~') return -1;
+    if (std::isalpha(ch)) return static_cast<int>(ch);
+    return static_cast<int>(ch) + 256;
+}
+
+int compare_debian_part(const std::string &left, const std::string &right)
+{
+    size_t left_index = 0;
+    size_t right_index = 0;
+    while (left_index < left.size() || right_index < right.size()) {
+        int first_digit_diff = 0;
+        while ((left_index < left.size() &&
+                !std::isdigit(static_cast<unsigned char>(left[left_index]))) ||
+               (right_index < right.size() &&
+                !std::isdigit(static_cast<unsigned char>(right[right_index])))) {
+            const unsigned char left_ch =
+                left_index < left.size() ? static_cast<unsigned char>(left[left_index]) : 0;
+            const unsigned char right_ch =
+                right_index < right.size() ? static_cast<unsigned char>(right[right_index]) : 0;
+            const int left_order = debian_char_order(left_ch);
+            const int right_order = debian_char_order(right_ch);
+            if (left_order != right_order) return left_order < right_order ? -1 : 1;
+            if (left_index < left.size()) ++left_index;
+            if (right_index < right.size()) ++right_index;
+        }
+        while (left_index < left.size() && left[left_index] == '0') ++left_index;
+        while (right_index < right.size() && right[right_index] == '0') ++right_index;
+        while (left_index < left.size() && right_index < right.size() &&
+               std::isdigit(static_cast<unsigned char>(left[left_index])) &&
+               std::isdigit(static_cast<unsigned char>(right[right_index]))) {
+            if (first_digit_diff == 0)
+                first_digit_diff = static_cast<unsigned char>(left[left_index]) -
+                                   static_cast<unsigned char>(right[right_index]);
+            ++left_index;
+            ++right_index;
+        }
+        if (left_index < left.size() &&
+            std::isdigit(static_cast<unsigned char>(left[left_index]))) return 1;
+        if (right_index < right.size() &&
+            std::isdigit(static_cast<unsigned char>(right[right_index]))) return -1;
+        if (first_digit_diff != 0) return first_digit_diff < 0 ? -1 : 1;
+    }
+    return 0;
+}
+
+int compare_debian_versions(const std::string &left, const std::string &right)
+{
+    DebianVersion left_version;
+    DebianVersion right_version;
+    if (!parse_debian_version(left, left_version) ||
+        !parse_debian_version(right, right_version)) return 0;
+    const int epoch_order = compare_decimal_strings(left_version.epoch, right_version.epoch);
+    if (epoch_order != 0) return epoch_order;
+    const int upstream_order = compare_debian_part(left_version.upstream, right_version.upstream);
+    if (upstream_order != 0) return upstream_order;
+    return compare_debian_part(left_version.revision, right_version.revision);
 }
 
 std::string app_sort_name(const StoreApp &app)
@@ -242,7 +347,8 @@ bool can_reinstall_app(const StoreApp &app)
 
 bool can_upgrade_app(const StoreApp &app)
 {
-    return app.installed && can_install_app(app) && !versions_match(app.version, app.installed_version);
+    return app.installed && can_install_app(app) &&
+           compare_debian_versions(app.version, app.installed_version) > 0;
 }
 
 std::string review_label(const StoreApp &app)

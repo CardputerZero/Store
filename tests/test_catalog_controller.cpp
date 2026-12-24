@@ -12,6 +12,12 @@
 
 namespace appstore {
 
+bool can_upgrade_app(const StoreApp &app)
+{
+    return app.installable && app.installed && !app.installed_version.empty() &&
+           app.version != app.installed_version;
+}
+
 std::string one_line(std::string value, size_t max_len)
 {
     if (value.size() > max_len) value.resize(max_len);
@@ -168,6 +174,55 @@ int main()
     failed.warning = "Unable to load cache";
     controller.apply_summary(failed);
     assert(session.package_running);
+
+    appstore::SummaryData updates;
+    updates.saw_meta = true;
+    updates.categories = {"All", "Tools", "Updates"};
+    updates.apps = {make_app("u-id", "UUUU", "Updateable", "Tools"),
+                    make_app("n-id", "NNNN", "Latest", "Tools")};
+    updates.apps[0].installed = true;
+    updates.apps[0].installable = true;
+    updates.apps[0].version = "2.0";
+    updates.apps[0].installed_version = "1.0";
+    updates.apps[1].installed = true;
+    updates.apps[1].installable = true;
+    updates.apps[1].version = "1.0";
+    updates.apps[1].installed_version = "1.0";
+    controller.apply_summary(updates);
+    assert((session.catalog.categories() ==
+            std::vector<std::string>{"All", "Installed", "Updates", "Tools"}));
+    assert(std::count(session.catalog.categories().begin(), session.catalog.categories().end(), "Updates") == 1);
+    assert(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    assert(session.catalog.current_category_name() == "Updates");
+    assert(session.catalog.visible().size() == 1);
+    assert(session.catalog.selected_app()->id == "u-id");
+
+    updates.apps[0].installed_version = updates.apps[0].version;
+    session.catalog.selected_app()->installed_version =
+        session.catalog.selected_app()->version;
+    session.catalog.rebuild_visible();
+    assert(session.catalog.visible().empty());
+    assert(controller.ensure_selected() == nullptr);
+    assert(session.catalog.current_category_name() == "Updates");
+
+    controller.apply_summary(updates);
+    assert(session.catalog.current_category_name() == "All");
+    assert(!session.catalog.select_category_by_name("Updates"));
+    assert((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
+
+    updates.categories = {"All", "Tools"};
+    updates.apps[0].installed_version = "1.0";
+    controller.apply_summary(updates);
+    assert((session.catalog.categories() ==
+            std::vector<std::string>{"All", "Installed", "Updates", "Tools"}));
+    assert(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    assert(session.catalog.visible().size() == 1);
+    updates.apps[0].installed_version = updates.apps[0].version;
+    controller.apply_summary(updates);
+    assert(session.catalog.current_category_name() == "All");
+    assert((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
 
     std::cout << "catalog controller tests passed\n";
 }
