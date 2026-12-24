@@ -835,6 +835,53 @@ static void sha256_cases() {
     fs::remove(pending);
 
     reset_state();
+    download=base_download; download.erase("sha256"); download["md5"]="not-an-md5";
+    use_download(download);
+    invalid_plan=call({"--plan","demo"});
+    CHECK(invalid_plan.rc!=0&&has(invalid_plan,"\tchecksum-invalid"));
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is invalid"));
+
+    reset_state();
+    download=base_download; download.erase("sha256"); download["md5"]="";
+    use_download(download);
+    invalid_plan=call({"--plan","demo"});
+    CHECK(invalid_plan.rc!=0&&has(invalid_plan,"\tchecksum-invalid"));
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is invalid"));
+
+    reset_state();
+    download=base_download; download.erase("sha256"); download["md5"]=nullptr;
+    use_download(download);
+    invalid_plan=call({"--plan","demo"});
+    CHECK(invalid_plan.rc!=0&&has(invalid_plan,"\tchecksum-invalid"));
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc!=0&&!fs::exists(pending)&&has(prep,"checksum is invalid"));
+
+    reset_state();
+    std::string upper_md5=md5;
+    for (char &ch : upper_md5)
+        if (ch>='a'&&ch<='z') ch=static_cast<char>(ch-'a'+'A');
+    download=base_download; download.erase("sha256"); download["md5"]=upper_md5;
+    use_download(download);
+    CHECK(call({"--plan","demo"}).rc==0);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    saved=load(pending);
+    CHECK(saved.value("expected_md5","")==md5&&!saved.contains("expected_sha256"));
+    fs::remove(pending);
+
+    reset_state();
+    download=base_download; download.erase("sha256"); download.erase("md5"); download["md5sum"]=md5;
+    use_download(download);
+    CHECK(call({"--plan","demo"}).rc==0);
+    prep=call({"--prepare-package","install","demo"});
+    CHECK(prep.rc==0&&fs::exists(pending));
+    saved=load(pending);
+    CHECK(saved.value("expected_md5","")==md5&&!saved.contains("expected_sha256"));
+    fs::remove(pending);
+
+    reset_state();
     use_download(base_download);
     CHECK(call({"--plan","demo"}).rc==0);
     prep=call({"--prepare-package","install","demo"});

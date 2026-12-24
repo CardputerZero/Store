@@ -566,11 +566,11 @@ download:
   type: deb
   package: lofibox
   url: https://github.com/CardputerZero/packages/raw/main/pool/main/lofibox/lofibox_0.2.0-1~lofibox23_arm64.deb
-  sha256: <64 lowercase hex characters>
-  md5: <32 lowercase hex characters>
+  sha256: <64 hex characters>
+  md5: <32 hex characters>
 ```
 
-`sha256` is preferred when present; malformed or mismatched checksums are rejected without falling back to `md5`. `md5` is kept for older registries that do not provide `sha256`.
+`sha256` is preferred when present; malformed or mismatched checksums are rejected without falling back to `md5`. Hex values are case-insensitive and normalized to lowercase. `md5` is kept for older registries that do not provide `sha256`.
 
 ## Share Code Flow
 

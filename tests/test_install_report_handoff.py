@@ -1479,7 +1479,8 @@ class ProbeHarness:
             sudo_uid="1000", sudo_user="devuser", extra_env=None,
             state_override=None, passwd_home=None, dpkg_fail=False,
             dpkg_result_version=None, exec_mode=None, exec_delay_ms=0,
-            common_env_exclude=None, initial_package_state=None):
+            common_env_exclude=None, initial_package_state=None,
+            preserve_checksums=False):
         self.counter += 1
         root = self.work_root / "probe-cases" / "{}-{}".format(label, self.counter)
         home = root / "home"
@@ -1491,7 +1492,7 @@ class ProbeHarness:
         md5 = hashlib.md5(deb.read_bytes()).hexdigest()
         if isinstance(pending, dict):
             pending = json.loads(json.dumps(pending))
-            if "expected_md5" in pending:
+            if not preserve_checksums and "expected_md5" in pending:
                 pending["expected_md5"] = md5
             if "deb_path" in pending:
                 pending["deb_path"] = str(deb)
@@ -1682,6 +1683,27 @@ def test_helper_notification_probe(probe, work_root):
     check(context["process"].returncode != 0, "invalid checksum must fail helper")
     check("checksum is invalid" in context["output"],
           "invalid checksum error missing: " + context["output"])
+
+    invalid_md5 = probe_pending_json("tx-invalid-md5", work_root / "placeholder.deb", "not-an-md5")
+    context = harness.run("invalid-md5", invalid_md5, preserve_checksums=True)
+    check(context["process"].returncode != 0, "invalid MD5 must fail helper")
+    check("checksum is invalid" in context["output"],
+          "invalid MD5 error missing: " + context["output"])
+
+    upper_sha256 = sha256.upper()
+    context = harness.run("sha256-uppercase", sha256_pending("tx-sha256-uppercase", upper_sha256))
+    check(context["process"].returncode == 0,
+          "uppercase SHA-256 helper failed: " + context["output"])
+    check("PACKAGE_HELPER\tinstall\t" in context["output"],
+          "uppercase SHA-256 helper output missing PACKAGE_HELPER: " + context["output"])
+
+    upper_md5 = hashlib.md5(b"fake deb payload\n").hexdigest().upper()
+    upper_md5_pending = probe_pending_json("tx-md5-uppercase", work_root / "placeholder.deb", upper_md5)
+    context = harness.run("md5-uppercase", upper_md5_pending, preserve_checksums=True)
+    check(context["process"].returncode == 0,
+          "uppercase MD5 helper failed: " + context["output"])
+    check("PACKAGE_HELPER\tinstall\t" in context["output"],
+          "uppercase MD5 helper output missing PACKAGE_HELPER: " + context["output"])
 
     def snapshot_pending(tx, snapshot_sha, keep_expected_md5):
         pending = probe_pending_json(tx, work_root / "placeholder.deb", "0" * 32)
