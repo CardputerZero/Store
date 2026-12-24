@@ -9,6 +9,16 @@
 
 #include "../main/ui/catalog_state.hpp"
 
+namespace appstore {
+
+bool can_upgrade_app(const StoreApp &app)
+{
+    return app.installable && app.installed && !app.installed_version.empty() &&
+           app.version != app.installed_version;
+}
+
+} // namespace appstore
+
 TEST_CASE("CatalogState category selection and visibility")
 {
     appstore_ui::CatalogState state;
@@ -64,4 +74,26 @@ TEST_CASE("CatalogState category selection and visibility")
     state.apps()[0].installed = false;
     state.rebuild_visible();
     CHECK((state.visible().empty() && !state.selected_app()));
+
+    state.apps()[0].installed = true;
+    state.apps()[0].installable = true;
+    state.apps()[0].version = "2.0";
+    state.apps()[0].installed_version = "1.0";
+    state.categories().push_back("Updates");
+    CHECK(state.select_category_by_name("Updates"));
+    state.rebuild_visible();
+    CHECK(state.visible().size() == 1);
+    REQUIRE(state.selected_app() != nullptr);
+    CHECK(state.selected_app()->id == "recommended");
+    state.apps()[0].installed_version = state.apps()[0].version;
+    state.rebuild_visible();
+    CHECK((state.visible().empty() && !state.selected_app()));
+    state.apps()[1].installed = true;
+    state.apps()[1].installable = true;
+    state.apps()[1].version = "3.0";
+    state.apps()[1].installed_version = "2.0";
+    state.rebuild_visible();
+    CHECK(state.visible().size() == 1);
+    REQUIRE(state.selected_app() != nullptr);
+    CHECK(state.selected_app()->id == "utility");
 }

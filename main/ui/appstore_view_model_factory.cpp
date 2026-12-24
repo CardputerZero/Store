@@ -119,8 +119,9 @@ CatalogDisplayViewModel AppStoreViewModelFactory::catalog(
     model.show_status = session_.status.visible(now, status_visible_ms);
     model.status = session_.status.value();
     model.sort_rule = session_.catalog.sort_rule();
-    model.empty_message = session_.catalog.current_category_name() == "Installed"
-        ? "No installed apps" : "No apps";
+    const std::string &category = session_.catalog.current_category_name();
+    model.empty_message = category == "Installed" ? "No installed apps" :
+        category == "Updates" ? "No updates available" : "No apps";
     if (const auto *app = session_.catalog.selected_app()) {
         model.update_available = can_upgrade_app(*app);
         model.name = single_line(app->name);
