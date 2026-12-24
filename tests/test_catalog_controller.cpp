@@ -282,7 +282,9 @@ TEST_CASE("catalog controller")
         session.catalog.selected_app()->version;
     session.catalog.rebuild_visible();
     CHECK(session.catalog.visible().empty());
+    const int refreshes_before_empty_updates = refreshes;
     CHECK(controller.ensure_selected() == nullptr);
+    CHECK(refreshes == refreshes_before_empty_updates);
     CHECK(session.catalog.current_category_name() == "Updates");
 
     controller.apply_summary(updates);
