@@ -203,7 +203,9 @@ int main()
         session.catalog.selected_app()->version;
     session.catalog.rebuild_visible();
     assert(session.catalog.visible().empty());
+    const int refreshes_before_empty_updates = refreshes;
     assert(controller.ensure_selected() == nullptr);
+    assert(refreshes == refreshes_before_empty_updates);
     assert(session.catalog.current_category_name() == "Updates");
 
     controller.apply_summary(updates);

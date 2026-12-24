@@ -103,15 +103,20 @@ int main()
     controller.cancel_confirmation();
     assert(session.screen == Screen::Detail && session.confirmation.action().empty());
 
+    const std::string action_before_latest = started_action;
     session.catalog.selected_app()->installed_version = session.catalog.selected_app()->version;
+    session.status.value().clear();
     controller.upgrade(session.catalog.selected_app());
     assert(session.status.value() == "Already latest");
     assert(session.screen == Screen::Detail);
+    assert(started_action == action_before_latest && session.confirmation.action().empty());
     session.catalog.selected_app()->version = "1.0";
     session.catalog.selected_app()->installed_version = "2.0";
+    session.status.value().clear();
     controller.upgrade(session.catalog.selected_app());
     assert(session.status.value() == "Already latest");
     assert(session.screen == Screen::Detail);
+    assert(started_action == action_before_latest && session.confirmation.action().empty());
     session.catalog.selected_app()->version = "2.0";
     session.catalog.selected_app()->installed_version = "1.0";
     session.status.value().clear();

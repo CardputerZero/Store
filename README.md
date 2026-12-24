@@ -512,15 +512,16 @@ installable and have a higher catalog version than the installed one, using
 Debian version ordering (leading and trailing whitespace is ignored). Missing or
 invalid Debian versions never show as updates. Both Installed and Updates are
 hidden when empty; removing the last installed app or updating the last
-updatable app returns the selection to All. Updating an app that leaves Updates
-while other updates remain also returns to All with that app selected. Long
-names bounce like the selected APPLaunch title: they pause for two seconds,
-scroll horizontally at 40 pixels per second to the end, pause again, and scroll
-back. Status-bar updates keep the current reading position, and labels never
-scroll vertically. In search results only the selected name scrolls; the others
-end with an ellipsis. The home screen keeps its original layout: the app icon on
-the left, name and metadata on the right, and plain-text number-key shortcuts
-along the bottom. Permission icons appear only on the app details page.
+updatable app returns the selection to All. An app that leaves Updates while
+other updates remain also returns the selection to All, keeping that app
+selected when it is still in the catalog. Long names bounce like the selected
+APPLaunch title: they pause for two seconds, scroll horizontally at 40 pixels
+per second to the end, pause again, and scroll back. Status-bar updates keep
+the current reading position, and labels never scroll vertically. In search
+results only the selected name scrolls; the others end with an ellipsis. The
+home screen keeps its original layout: the app icon on the left, name and
+metadata on the right, and plain-text number-key shortcuts along the bottom.
+Permission icons appear only on the app details page.
 Press `4` for settings, `5` for share code, `6` for search, `7` for
 install/reinstall, and `8` or Enter for details. When an installed app passes
 the Updates rule, the list indicates it and shortcut `7` becomes **update**,
@@ -558,11 +559,11 @@ actions at any scroll position. Descriptions wrap without a height limit or
 automatic scrolling. Apps without screenshots have no screenshot area. Detail
 actions are `4` back, `5` screens (the full-screen viewer), `6`
 install/reinstall, `7` update (also `u`), and `8` remove, shown when applicable.
-The update action checks the same newer-version rule as the list: an installed
-app with no newer version reports `Already latest`, a missing app reports
-`App is not installed`, and an unapproved or non-installable app reports
-`Only approved apps can install`. After a successful removal the Store returns
-to the home list.
+The update action checks the same newer-version rule as the list: a missing app
+reports `App is not installed`; an installed app that is unapproved or
+non-installable reports `Only approved apps can install`; an installed,
+approved, and installable app with no newer version reports `Already latest`.
+After a successful removal the Store returns to the home list.
 The existing full-screen screenshot viewer remains accessible through `5`, where
 `Z/C` cycles images. On the details page itself those keys page through the
 content.

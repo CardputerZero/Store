@@ -367,9 +367,11 @@ int main()
     input.handle({KEY_7}, tick++);
     assert(plans == plans_before_unapproved_detail);
     assert(session.status.value() == "Only approved apps can install");
+    session.status.value().clear();
     input.handle({KEY_U, 0, 'u'}, tick++);
     assert(plans == plans_before_unapproved_detail);
     assert(session.status.value() == "Only approved apps can install");
+    assert(session.confirmation.action().empty());
     selected->installable = true;
 
     selected->installed = false;
