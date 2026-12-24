@@ -395,15 +395,10 @@ void AppStoreApp::handle_key(const AppStoreKeyEvent &key)
         return;
     }
     const uint32_t key_start = lv_tick_get();
-    const Screen before_screen = g_runtime.session.screen;
-    app_tracef("handle_key begin screen=%s code=%u ch=%d release=%d repeat=%d",
-               screen_name(before_screen), key.code, static_cast<int>(key.ch),
-               key.release ? 1 : 0, key.repeated ? 1 : 0);
+    // Key codes and characters must never be logged here: this path also sees
+    // keys typed into the privileged authentication prompt.
     input_controller_.handle(key, key_start);
     key_frame_pending_ = display_refresh_pending();
-    app_tracef("handle_key end elapsed=%ums before=%s after=%s code=%u ch=%d",
-               lv_tick_elaps(key_start), screen_name(before_screen), screen_name(g_runtime.session.screen),
-               key.code, static_cast<int>(key.ch));
 }
 
 void AppStoreApp::build_ui()
