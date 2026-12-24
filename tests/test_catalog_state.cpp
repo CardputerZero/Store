@@ -14,7 +14,7 @@ namespace appstore {
 bool can_upgrade_app(const StoreApp &app)
 {
     return app.installable && app.installed && !app.installed_version.empty() &&
-           app.version != app.installed_version;
+           app.version > app.installed_version;
 }
 
 } // namespace appstore
@@ -96,4 +96,8 @@ TEST_CASE("CatalogState category selection and visibility")
     CHECK(state.visible().size() == 1);
     REQUIRE(state.selected_app() != nullptr);
     CHECK(state.selected_app()->id == "utility");
+    state.apps()[1].version = "3.0";
+    state.apps()[1].installed_version = "4.0";
+    state.rebuild_visible();
+    CHECK((state.visible().empty() && !state.selected_app()));
 }

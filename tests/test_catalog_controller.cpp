@@ -302,4 +302,41 @@ TEST_CASE("catalog controller")
     controller.apply_summary(updates);
     CHECK(session.catalog.current_category_name() == "All");
     CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
+
+    appstore::SummaryData multi;
+    multi.saw_meta = true;
+    multi.categories = {"All", "Tools"};
+    multi.apps = {make_app("a-id", "AAAA", "Alpha", "Tools"),
+                  make_app("b-id", "BBBB", "Beta", "Tools"),
+                  make_app("c-id", "CCCC", "Gamma", "Tools")};
+    for (auto &app : multi.apps) {
+        app.installed = true;
+        app.installable = true;
+    }
+    multi.apps[0].version = "2.0";
+    multi.apps[0].installed_version = "1.0";
+    multi.apps[1].version = "2.0";
+    multi.apps[1].installed_version = "1.0";
+    multi.apps[2].version = "1.0";
+    multi.apps[2].installed_version = "2.0";
+    controller.apply_summary(multi);
+    CHECK((session.catalog.categories() ==
+           std::vector<std::string>{"All", "Installed", "Updates", "Tools"}));
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.visible().size() == 2);
+    CHECK(controller.select_visible_app_by_id("a-id"));
+    session.screen = Screen::Detail;
+
+    multi.apps[0].installed_version = multi.apps[0].version;
+    controller.apply_summary(multi);
+    CHECK(session.catalog.current_category_name() == "All");
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "a-id");
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.visible().size() == 1);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "b-id");
+    session.screen = Screen::Home;
 }

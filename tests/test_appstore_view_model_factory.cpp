@@ -27,7 +27,7 @@ bool can_install_app(const StoreApp &app) { return app.installable; }
 bool can_upgrade_app(const StoreApp &app)
 {
     return app.installable && app.installed && !app.installed_version.empty() &&
-           app.version != app.installed_version;
+           app.version > app.installed_version;
 }
 std::string review_label(const StoreApp &app) { return app.review_status; }
 std::string job_action_label(const std::string &action)
@@ -116,6 +116,10 @@ TEST_CASE("appstore view model factory")
     CHECK(catalog.update_available);
     app.installed_version = app.version;
     CHECK(!factory.catalog(100, 6000).update_available);
+    app.version = "1.0";
+    app.installed_version = "2.0";
+    CHECK(!factory.catalog(100, 6000).update_available);
+    app.version = "2.0";
     app.installed_version = "1.0";
     app.installable = false;
     CHECK(!factory.catalog(100, 6000).update_available);
