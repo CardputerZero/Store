@@ -107,6 +107,12 @@ int main()
     controller.upgrade(session.catalog.selected_app());
     assert(session.status.value() == "Already latest");
     assert(session.screen == Screen::Detail);
+    session.catalog.selected_app()->version = "1.0";
+    session.catalog.selected_app()->installed_version = "2.0";
+    controller.upgrade(session.catalog.selected_app());
+    assert(session.status.value() == "Already latest");
+    assert(session.screen == Screen::Detail);
+    session.catalog.selected_app()->version = "2.0";
     session.catalog.selected_app()->installed_version = "1.0";
     session.status.value().clear();
 

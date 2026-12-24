@@ -139,13 +139,8 @@ bool valid_debian_epoch(const std::string &epoch)
 
 bool parse_debian_version(const std::string &value, DebianVersion &out)
 {
-    size_t start = 0;
-    size_t end = value.size();
-    while (start < end && std::isspace(static_cast<unsigned char>(value[start]))) ++start;
-    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1]))) --end;
-    if (start == end) return false;
-    std::string rest = value.substr(start, end - start);
-    if (!valid_debian_version_chars(rest)) return false;
+    std::string rest = trim(value);
+    if (rest.empty() || !valid_debian_version_chars(rest)) return false;
     const size_t colon = rest.find(':');
     if (colon != std::string::npos) {
         out.epoch = rest.substr(0, colon);

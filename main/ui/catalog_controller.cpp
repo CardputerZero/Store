@@ -157,7 +157,10 @@ void CatalogController::apply_summary(const SummaryData &summary)
     }
     session_.catalog.rebuild_visible();
     if (!select_visible_app_by_id(previous_id) && previous_category == "Updates" &&
-        !previous_id.empty()) {
+        !previous_id.empty() &&
+        std::any_of(apps.begin(), apps.end(), [&](const StoreApp &app) {
+            return app.id == previous_id;
+        })) {
         session_.catalog.select_default_category();
         session_.catalog.rebuild_visible();
         select_visible_app_by_id(previous_id);
