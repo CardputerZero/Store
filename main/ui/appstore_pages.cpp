@@ -797,16 +797,19 @@ void AppDetailPage::render(const PageRenderContext &context, const AppDetailView
         const lv_font_t *permission_font = &lv_font_montserrat_10;
         constexpr uint32_t caption_color = 0x8B949E;
         constexpr int caption_height = 12;
+        constexpr const char *kPermissionCaption = "DEVELOPER-DECLARED";
+        constexpr const char *kPermissionNote = "Not enforced by the system";
         const int size = permission_font->line_height;
         lv_point_t caption_size = {};
-        lv_text_get_size(&caption_size, "PERMISSIONS", permission_font, 0, 0,
+        lv_text_get_size(&caption_size, kPermissionCaption, permission_font, 0, 0,
                          LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        label(document, "PERMISSIONS", 10, y + 2, caption_size.x, caption_height,
+        label(document, kPermissionCaption, 10, y + 2, caption_size.x + 2, caption_height,
               permission_font, caption_color);
         permission_icons(document, std::max(76, 10 + caption_size.x + 6),
-                         y + 2 + glyph_middle(permission_font, 'P') - size / 2,
+                         y + 2 + glyph_middle(permission_font, 'D') - size / 2,
                          size, model.app.permissions);
-        y += std::max(caption_height, size) + 4;
+        label(document, kPermissionNote, 10, y + 16, 300, size, permission_font, caption_color);
+        y += 16 + size + 2;
     }
     y += 6;
     lv_obj_set_height(document, y);
