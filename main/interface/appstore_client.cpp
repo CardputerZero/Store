@@ -119,10 +119,34 @@ struct DebianVersion {
     std::string revision;
 };
 
+bool ascii_digit(unsigned char ch)
+{
+    return ch >= '0' && ch <= '9';
+}
+
+bool ascii_alpha(unsigned char ch)
+{
+    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+}
+
+bool ascii_alnum(unsigned char ch)
+{
+    return ascii_digit(ch) || ascii_alpha(ch);
+}
+
+std::string trim_debian_version(std::string value)
+{
+    size_t begin = 0;
+    while (begin < value.size() && (value[begin] == ' ' || value[begin] == '\t')) ++begin;
+    size_t end = value.size();
+    while (end > begin && (value[end - 1] == ' ' || value[end - 1] == '\t')) --end;
+    return value.substr(begin, end - begin);
+}
+
 bool valid_debian_version_chars(const std::string &value)
 {
     for (unsigned char ch : value) {
-        if (!std::isalnum(ch) && ch != '.' && ch != '+' && ch != '-' && ch != '~' && ch != ':')
+        if (!ascii_alnum(ch) && ch != '.' && ch != '+' && ch != '-' && ch != '~' && ch != ':')
             return false;
     }
     return true;
@@ -139,7 +163,7 @@ bool valid_debian_epoch(const std::string &epoch)
 
 bool parse_debian_version(const std::string &value, DebianVersion &out)
 {
-    std::string rest = trim(value);
+    std::string rest = trim_debian_version(value);
     if (rest.empty() || !valid_debian_version_chars(rest)) return false;
     const size_t colon = rest.find(':');
     if (colon != std::string::npos) {
@@ -147,7 +171,7 @@ bool parse_debian_version(const std::string &value, DebianVersion &out)
         if (!out.epoch.empty() && out.epoch.front() == '+') out.epoch.erase(out.epoch.begin());
         if (out.epoch.empty()) return false;
         for (unsigned char ch : out.epoch) {
-            if (!std::isdigit(ch)) return false;
+            if (!ascii_digit(ch)) return false;
         }
         if (!valid_debian_epoch(out.epoch)) return false;
         rest = rest.substr(colon + 1);
@@ -165,7 +189,7 @@ bool parse_debian_version(const std::string &value, DebianVersion &out)
         out.upstream = rest;
         out.revision.clear();
     }
-    return std::isdigit(static_cast<unsigned char>(out.upstream.front())) != 0;
+    return ascii_digit(static_cast<unsigned char>(out.upstream.front()));
 }
 
 int compare_decimal_strings(std::string left, std::string right)
@@ -187,9 +211,9 @@ int compare_decimal_strings(std::string left, std::string right)
 
 int debian_char_order(unsigned char ch)
 {
-    if (ch == 0 || std::isdigit(ch)) return 0;
+    if (ch == 0 || ascii_digit(ch)) return 0;
     if (ch == '~') return -1;
-    if (std::isalpha(ch)) return static_cast<int>(ch);
+    if (ascii_alpha(ch)) return static_cast<int>(ch);
     return static_cast<int>(ch) + 256;
 }
 
@@ -200,9 +224,9 @@ int compare_debian_part(const std::string &left, const std::string &right)
     while (left_index < left.size() || right_index < right.size()) {
         int first_digit_diff = 0;
         while ((left_index < left.size() &&
-                !std::isdigit(static_cast<unsigned char>(left[left_index]))) ||
+                !ascii_digit(static_cast<unsigned char>(left[left_index]))) ||
                (right_index < right.size() &&
-                !std::isdigit(static_cast<unsigned char>(right[right_index])))) {
+                !ascii_digit(static_cast<unsigned char>(right[right_index])))) {
             const unsigned char left_ch =
                 left_index < left.size() ? static_cast<unsigned char>(left[left_index]) : 0;
             const unsigned char right_ch =
@@ -216,8 +240,8 @@ int compare_debian_part(const std::string &left, const std::string &right)
         while (left_index < left.size() && left[left_index] == '0') ++left_index;
         while (right_index < right.size() && right[right_index] == '0') ++right_index;
         while (left_index < left.size() && right_index < right.size() &&
-               std::isdigit(static_cast<unsigned char>(left[left_index])) &&
-               std::isdigit(static_cast<unsigned char>(right[right_index]))) {
+               ascii_digit(static_cast<unsigned char>(left[left_index])) &&
+               ascii_digit(static_cast<unsigned char>(right[right_index]))) {
             if (first_digit_diff == 0)
                 first_digit_diff = static_cast<unsigned char>(left[left_index]) -
                                    static_cast<unsigned char>(right[right_index]);
@@ -225,9 +249,9 @@ int compare_debian_part(const std::string &left, const std::string &right)
             ++right_index;
         }
         if (left_index < left.size() &&
-            std::isdigit(static_cast<unsigned char>(left[left_index]))) return 1;
+            ascii_digit(static_cast<unsigned char>(left[left_index]))) return 1;
         if (right_index < right.size() &&
-            std::isdigit(static_cast<unsigned char>(right[right_index]))) return -1;
+            ascii_digit(static_cast<unsigned char>(right[right_index]))) return -1;
         if (first_digit_diff != 0) return first_digit_diff < 0 ? -1 : 1;
     }
     return 0;
