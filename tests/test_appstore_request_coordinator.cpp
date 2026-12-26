@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "appstore_request_coordinator.hpp"
 #include "detached_worker_launcher.hpp"
 
-#include <cassert>
 #include <condition_variable>
 #include <iostream>
 #include <mutex>
@@ -37,7 +39,7 @@ std::vector<std::string> detail_screenshot_paths(const std::string &,
     return {};
 }
 
-int main()
+TEST_CASE("AppStoreRequestCoordinator handles summary, package status and plan requests")
 {
     using namespace appstore_ui;
     std::mutex mutex;
@@ -110,44 +112,44 @@ int main()
     }
     release_loader.notify_all();
     wait_for(1);
-    assert(requests.poll_summary());
-    assert(session.screen == Screen::StartupSync && session.sync.startup_active);
-    assert(session.catalog.apps().size() == 1);
-    assert(session.catalog.apps()[0].id == "stale");
+    REQUIRE(requests.poll_summary());
+    CHECK((session.screen == Screen::StartupSync && session.sync.startup_active));
+    REQUIRE(session.catalog.apps().size() == 1);
+    CHECK(session.catalog.apps()[0].id == "stale");
 
     wait_for(2);
-    assert(requests.poll_summary());
-    assert(session.screen == Screen::Home && !session.sync.startup_active);
-    assert(session.catalog.apps().size() == 1);
-    assert(session.catalog.apps()[0].id == "demo");
+    REQUIRE(requests.poll_summary());
+    CHECK((session.screen == Screen::Home && !session.sync.startup_active));
+    REQUIRE(session.catalog.apps().size() == 1);
+    CHECK(session.catalog.apps()[0].id == "demo");
 
     package_running = true;
     requests.request_package_status();
     wait_for(3);
-    assert(requests.poll_package_status());
-    assert(session.package_running);
-    assert(session.status.value() == "Package installation still running");
-    assert(session.catalog.apps().size() == 1 && session.catalog.apps()[0].id == "demo");
+    REQUIRE(requests.poll_package_status());
+    CHECK(session.package_running);
+    CHECK(session.status.value() == "Package installation still running");
+    REQUIRE(session.catalog.apps().size() == 1);
+    CHECK(session.catalog.apps()[0].id == "demo");
     requests.request_package_status();
     wait_for(4);
-    assert(!requests.poll_package_status());
+    CHECK(!requests.poll_package_status());
     package_running = false;
     requests.request_package_status();
     wait_for(5);
-    assert(requests.poll_package_status());
-    assert(!session.package_running);
-    assert(session.status.value().empty());
+    REQUIRE(requests.poll_package_status());
+    CHECK(!session.package_running);
+    CHECK(session.status.value().empty());
     wait_for(6);
-    assert(requests.poll_summary());
-    assert(session.catalog.apps().size() == 1 && session.catalog.apps()[0].id == "demo");
+    REQUIRE(requests.poll_summary());
+    REQUIRE(session.catalog.apps().size() == 1);
+    CHECK(session.catalog.apps()[0].id == "demo");
 
     session.screen = Screen::Detail;
     requests.start_plan("install", "demo");
-    assert(session.status.value() == "Checking install plan...");
+    CHECK(session.status.value() == "Checking install plan...");
     wait_for(7);
-    assert(requests.poll_plan());
-    assert(session.screen == Screen::Confirm);
-    assert(session.confirmation.action() == "install");
-
-    std::cout << "appstore request coordinator tests passed\n";
+    REQUIRE(requests.poll_plan());
+    CHECK(session.screen == Screen::Confirm);
+    CHECK(session.confirmation.action() == "install");
 }

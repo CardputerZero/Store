@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "registry_persistence_service.hpp"
 
-#include <cassert>
 #include <map>
 
 namespace {
@@ -39,7 +41,7 @@ appstore::SharedRegistryStore store_for(std::map<std::string, std::string> &valu
 
 } // namespace
 
-int main()
+TEST_CASE("registry persistence service")
 {
     using namespace appstore_ui;
     std::map<std::string, std::string> values;
@@ -59,10 +61,10 @@ int main()
          },
          [](const std::string &) {}});
     service.initialize();
-    assert(backend_loads == 0 && backend_replaces == 1);
-    assert(session.registry.region_code() == "CN");
-    assert(session.registry.registry_url() == appstore::SharedRegistryStore::kChinaRegistryUrl);
-    assert(shared_saves == 2);
+    CHECK((backend_loads == 0 && backend_replaces == 1));
+    CHECK(session.registry.region_code() == "CN");
+    CHECK(session.registry.registry_url() == appstore::SharedRegistryStore::kChinaRegistryUrl);
+    CHECK(shared_saves == 2);
 
     values.clear();
     AppStoreSessionState migrated_session;
@@ -72,21 +74,21 @@ int main()
          [](const appstore::RegistryConfig &) { return true; },
          [](const std::string &) {}});
     migration.initialize();
-    assert(backend_loads == 1);
-    assert(migrated_session.registry.region_code() == "auto");
-    assert(migrated_session.registry.registry_url() ==
-           appstore::SharedRegistryStore::kDefaultRegistryUrl);
+    CHECK(backend_loads == 1);
+    CHECK(migrated_session.registry.region_code() == "auto");
+    CHECK(migrated_session.registry.registry_url() ==
+          appstore::SharedRegistryStore::kDefaultRegistryUrl);
     appstore::RegistryConfig migrated;
-    assert(shared_store.load(migrated) && migrated.region == "auto");
+    CHECK((shared_store.load(migrated) && migrated.region == "auto"));
 
     RegistryPersistenceService empty_backend(
         migrated_session, shared_store,
         {[]() { return appstore::RegistryConfig{}; },
          [](const appstore::RegistryConfig &) { return true; },
          [](const std::string &) {}});
-    assert(!empty_backend.save_backend());
+    CHECK(!empty_backend.save_backend());
     appstore::RegistryConfig unchanged;
-    assert(shared_store.load(unchanged) && unchanged.region == "auto");
+    CHECK((shared_store.load(unchanged) && unchanged.region == "auto"));
 
     RegistryPersistenceService fallback(
         migrated_session, shared_store,
@@ -95,12 +97,13 @@ int main()
              value.active_region = "CN";
              return value;
          }, {}, {}});
-    assert(fallback.save_backend());
-    assert(migrated_session.registry.region_code() == "auto");
-    assert(migrated_session.registry.active_region() == "CN");
-    assert(migrated_session.registry.registry_url() ==
-           appstore::SharedRegistryStore::kChinaRegistryUrl);
-    assert(migrated_session.sync.status.url == migrated_session.registry.registry_url());
-    assert(shared_store.load(unchanged) && unchanged.active_region == "CN");
-    assert(unchanged.entries.size() == 1 && unchanged.entries[0].builtin);
+    CHECK(fallback.save_backend());
+    CHECK(migrated_session.registry.region_code() == "auto");
+    CHECK(migrated_session.registry.active_region() == "CN");
+    CHECK(migrated_session.registry.registry_url() ==
+          appstore::SharedRegistryStore::kChinaRegistryUrl);
+    CHECK(migrated_session.sync.status.url == migrated_session.registry.registry_url());
+    CHECK((shared_store.load(unchanged) && unchanged.active_region == "CN"));
+    REQUIRE(unchanged.entries.size() == 1);
+    CHECK(unchanged.entries[0].builtin);
 }

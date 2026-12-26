@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "appstore_input_controller.hpp"
 #include "appstore_task_service.hpp"
 #include "detached_worker_launcher.hpp"
 #include "input_keys.h"
 #include "keyboard_input.h"
 
-#include <cassert>
-#include <iostream>
 #include <vector>
 
 namespace appstore {
@@ -54,30 +55,30 @@ std::vector<std::string> detail_screenshot_paths(const std::string &,
     return app.images.empty() ? std::vector<std::string>{} : std::vector<std::string>{"one.png", "two.png"};
 }
 
-int main()
+TEST_CASE("appstore input controller")
 {
-    assert(appstore_ui::appstore_input_context(appstore_ui::Screen::Home) ==
-           KBD_INPUT_CONTEXT_NAVIGATION);
-    assert(appstore_ui::appstore_input_context(appstore_ui::Screen::Search) ==
-           KBD_INPUT_CONTEXT_TEXT);
-    assert(appstore_ui::appstore_input_context(appstore_ui::Screen::Registry) ==
-           KBD_INPUT_CONTEXT_NAVIGATION);
-    assert(appstore_ui::appstore_input_context(appstore_ui::Screen::Detail) ==
-           KBD_INPUT_CONTEXT_NAVIGATION);
+    CHECK(appstore_ui::appstore_input_context(appstore_ui::Screen::Home) ==
+          KBD_INPUT_CONTEXT_NAVIGATION);
+    CHECK(appstore_ui::appstore_input_context(appstore_ui::Screen::Search) ==
+          KBD_INPUT_CONTEXT_TEXT);
+    CHECK(appstore_ui::appstore_input_context(appstore_ui::Screen::Registry) ==
+          KBD_INPUT_CONTEXT_NAVIGATION);
+    CHECK(appstore_ui::appstore_input_context(appstore_ui::Screen::Detail) ==
+          KBD_INPUT_CONTEXT_NAVIGATION);
     using namespace appstore_ui;
 
     // Moving keys tick on every repeat; other keys sound once per press.
     constexpr auto nav = KBD_INPUT_CONTEXT_NAVIGATION;
     constexpr auto text = KBD_INPUT_CONTEXT_TEXT;
-    assert(key_sound({KEY_DOWN}, nav) == KeySound::Move);
-    assert(key_sound({KEY_X, 0, 'x', false, true}, nav) == KeySound::Move);
-    assert(key_sound({KEY_X, 0, 'x'}, text) == KeySound::None);
-    assert(key_sound({KEY_UP}, text) == KeySound::Move);
-    assert(key_sound({KEY_ENTER}, text) == KeySound::Select);
-    assert(key_sound({KEY_8, 0, '8'}, nav) == KeySound::Select);
-    assert(key_sound({KEY_8, 0, '8', false, true}, nav) == KeySound::None);
-    assert(key_sound({KEY_LEFTSHIFT}, nav) == KeySound::None);
-    assert(key_sound({KEY_DOWN, 0, 0, true}, nav) == KeySound::None);
+    CHECK(key_sound({KEY_DOWN}, nav) == KeySound::Move);
+    CHECK(key_sound({KEY_X, 0, 'x', false, true}, nav) == KeySound::Move);
+    CHECK(key_sound({KEY_X, 0, 'x'}, text) == KeySound::None);
+    CHECK(key_sound({KEY_UP}, text) == KeySound::Move);
+    CHECK(key_sound({KEY_ENTER}, text) == KeySound::Select);
+    CHECK(key_sound({KEY_8, 0, '8'}, nav) == KeySound::Select);
+    CHECK(key_sound({KEY_8, 0, '8', false, true}, nav) == KeySound::None);
+    CHECK(key_sound({KEY_LEFTSHIFT}, nav) == KeySound::None);
+    CHECK(key_sound({KEY_DOWN, 0, 0, true}, nav) == KeySound::None);
 
     AppStoreSessionState session;
     PackageJobState package_job;
@@ -139,160 +140,163 @@ int main()
     session.catalog.visible() = {0, 1};
     session.screen = Screen::Home;
     input.handle({KEY_DOWN}, 100);
-    assert(session.catalog.selected_index() == 1 && renders == 1);
-    assert(sounds == std::vector<KeySound>{KeySound::Move});
+    CHECK((session.catalog.selected_index() == 1 && renders == 1));
+    REQUIRE(sounds == std::vector<KeySound>{KeySound::Move});
 
     input.handle({KEY_5, 0, '5'}, 110);
-    assert(session.screen == Screen::ShareCode && sounds.back() == KeySound::Select);
+    REQUIRE(sounds.size() >= 1);
+    CHECK((session.screen == Screen::ShareCode && sounds.back() == KeySound::Select));
     input.handle({0, 0, 'A'}, 120);
-    assert(share_code.input() == "A" && sounds.size() == 2);
+    CHECK((share_code.input() == "A" && sounds.size() == 2));
     input.handle({KEY_BACKSPACE}, 130);
-    assert(share_code.input().empty());
+    CHECK(share_code.input().empty());
 
     session.screen = Screen::Home;
     input.handle({KEY_6}, 140);
-    assert(session.screen == Screen::Search);
+    CHECK(session.screen == Screen::Search);
 
     session.catalog.apps()[0].name = "Firefox";
     session.catalog.apps()[1].name = "Firefly";
     session.search.input() = "fire";
     session.search.submit(session.catalog.apps());
-    assert(session.search.results_active());
+    CHECK(session.search.results_active());
     input.handle({KEY_F, 0, 'f'}, 141);
-    assert(session.search.input() == "firef");
-    assert(!session.search.results_active());
+    CHECK(session.search.input() == "firef");
+    CHECK(!session.search.results_active());
     session.search.submit(session.catalog.apps());
     input.handle({KEY_X, 0, 'x'}, 142);
-    assert(session.search.input() == "firefx");
-    assert(!session.search.results_active());
+    CHECK(session.search.input() == "firefx");
+    CHECK(!session.search.results_active());
     session.search.input() = "fire";
     session.search.submit(session.catalog.apps());
-    assert(session.search.results_active() && session.search.selected_index() == 0);
+    CHECK((session.search.results_active() && session.search.selected_index() == 0));
     input.handle({KEY_DOWN}, 143);
-    assert(session.search.selected_index() == 1);
-    assert(session.search.input() == "fire");
+    CHECK(session.search.selected_index() == 1);
+    CHECK(session.search.input() == "fire");
     input.handle({KEY_UP}, 144);
-    assert(session.search.selected_index() == 0);
+    CHECK(session.search.selected_index() == 0);
 
     session.screen = Screen::Confirm;
     session.confirmation.focus() = 0;
     input.handle({KEY_TAB}, 150);
-    assert(session.confirmation.focus() == 1);
+    CHECK(session.confirmation.focus() == 1);
     input.handle({KEY_7}, 151);
-    assert(session.screen == Screen::Confirm);
+    CHECK(session.screen == Screen::Confirm);
     input.handle({KEY_ENTER}, 152);
-    assert(session.screen == Screen::Detail);
+    CHECK(session.screen == Screen::Detail);
     session.screen = Screen::Confirm;
     session.confirmation.focus() = 0;
     input.handle({KEY_5}, 153);
-    assert(confirmations == 0);
+    CHECK(confirmations == 0);
     input.handle({KEY_ENTER}, 154);
-    assert(confirmations == 1);
+    CHECK(confirmations == 1);
 
     session.screen = Screen::Registry;
     session.status.value().clear();
     for (const auto code : {KEY_A, KEY_E, KEY_D, KEY_T, KEY_5, KEY_6, KEY_7, KEY_ENTER})
         input.handle({static_cast<uint32_t>(code)}, 170);
-    assert(session.screen == Screen::Registry && session.status.value().empty());
+    CHECK((session.screen == Screen::Registry && session.status.value().empty()));
     input.handle({KEY_DOWN}, 171);
     input.handle({KEY_RIGHT}, 172);
-    assert(session.registry.region_code() == "default");
+    CHECK(session.registry.region_code() == "default");
     input.handle({KEY_C, 0, 'c'}, 173);
-    assert(session.registry.region_code() == "CN");
+    CHECK(session.registry.region_code() == "CN");
     input.handle({KEY_Z, 0, 'z'}, 174);
-    assert(session.registry.region_code() == "default");
+    CHECK(session.registry.region_code() == "default");
     input.handle({KEY_8}, 175);
-    assert(!sync.running());
+    CHECK(!sync.running());
     const int backs_before_settings = backs;
     input.handle({KEY_4}, 180);
-    assert(session.screen == Screen::Home && backs == backs_before_settings + 1);
+    CHECK((session.screen == Screen::Home && backs == backs_before_settings + 1));
     session.screen = Screen::Registry;
     input.handle({KEY_B, 0, 'b'}, 181);
-    assert(session.screen == Screen::Home && backs == backs_before_settings + 2);
+    CHECK((session.screen == Screen::Home && backs == backs_before_settings + 2));
     backs = backs_before_settings;
     session.status.value().clear();
 
     session.screen = Screen::Detail;
+    REQUIRE(session.catalog.selected_app() != nullptr);
     const std::string detail_id = session.catalog.selected_app()->id;
     session.detail_media.normalize_page(detail_id, 400, 129);
     const int renders_before_scroll = renders;
     input.handle({KEY_X, 0, 'x'}, 186);
-    assert(session.detail_media.page_scroll() == 24);
-    assert(session.detail_media.page_scroll_at(186) == 0);
+    CHECK(session.detail_media.page_scroll() == 24);
+    CHECK(session.detail_media.page_scroll_at(186) == 0);
     // Scrolling moves the drawn page instead of rebuilding it.
-    assert(page_moves == 1 && renders == renders_before_scroll);
+    CHECK((page_moves == 1 && renders == renders_before_scroll));
     input.handle({KEY_F, 0, 'f', false, true}, 187);
-    assert(session.detail_media.page_scroll() == 0 && sounds.back() == KeySound::Move);
+    CHECK((session.detail_media.page_scroll() == 0 && sounds.back() == KeySound::Move));
     // Clearing a status toast takes a full render.
     session.status.value() = "Installed";
     input.handle({KEY_X, 0, 'x'}, 188);
-    assert(session.status.value().empty() && page_moves == 2);
-    assert(renders == renders_before_scroll + 1);
+    CHECK((session.status.value().empty() && page_moves == 2));
+    CHECK(renders == renders_before_scroll + 1);
     // So does a page that is not drawn yet.
     page_drawn = false;
     input.handle({KEY_F, 0, 'f'}, 189);
-    assert(page_moves == 3 && renders == renders_before_scroll + 2);
+    CHECK((page_moves == 3 && renders == renders_before_scroll + 2));
     page_drawn = true;
     session.catalog.selected_app()->images = "icon,one,two";
     session.screen = Screen::Detail;
     session.detail_media.normalize_page(detail_id, 1000, 129);
     input.handle({0, 0, 'c'}, 200);
     const int page = ((129 + 24 - 1) / 24) * 24;
-    assert(session.detail_media.page_scroll() == page && session.screen == Screen::Detail);
+    CHECK((session.detail_media.page_scroll() == page && session.screen == Screen::Detail));
     input.handle({0, 0, 'z'}, 400);
-    assert(session.detail_media.page_scroll() == 0);
+    CHECK(session.detail_media.page_scroll() == 0);
     input.handle({0, 0, 'm'}, 600);
-    assert(session.detail_media.page_scroll() == page);
+    CHECK(session.detail_media.page_scroll() == page);
     input.handle({0, 0, 'l'}, 800);
-    assert(session.detail_media.page_scroll() == 0);
+    CHECK(session.detail_media.page_scroll() == 0);
     input.handle({0, 0, 'k'}, 1000);
-    assert(session.detail_media.page_scroll() == 0);
+    CHECK(session.detail_media.page_scroll() == 0);
     input.handle({0, 0, 'n'}, 1200);
-    assert(session.detail_media.page_scroll() == session.detail_media.page_max_scroll() &&
-           session.detail_media.image_index() == 0);
+    CHECK((session.detail_media.page_scroll() == session.detail_media.page_max_scroll() &&
+           session.detail_media.image_index() == 0));
     input.handle({KEY_5}, 190);
-    assert(session.screen == Screen::Screenshots);
+    CHECK(session.screen == Screen::Screenshots);
     input.handle({KEY_C, 0, 'c'}, 191);
-    assert(session.detail_media.image_index() == 1);
+    CHECK(session.detail_media.image_index() == 1);
     input.handle({KEY_Z, 0, 'z'}, 192);
-    assert(session.detail_media.image_index() == 0);
+    CHECK(session.detail_media.image_index() == 0);
     session.screen = Screen::Detail;
     const size_t sounds_before_back = sounds.size();
     input.handle({KEY_ESC}, 200);
     input.handle({KEY_ESC, 0, 0, true}, 300);
-    assert(backs == 1 && session.screen == Screen::Home);
-    assert(sounds.size() == sounds_before_back + 1 && sounds.back() == KeySound::Select);
+    CHECK((backs == 1 && session.screen == Screen::Home));
+    CHECK((sounds.size() == sounds_before_back + 1 && sounds.back() == KeySound::Select));
 
     session.screen = Screen::StartupSync;
     session.sync.startup_failed = false;
     input.handle({KEY_TAB}, 390);
-    assert(registry_opens == 1 && session.screen == Screen::Registry);
+    CHECK((registry_opens == 1 && session.screen == Screen::Registry));
 
     session.screen = Screen::StartupSync;
     session.sync.startup_failed = true;
     input.handle({KEY_ENTER}, 400);
-    assert(quits == 1);
+    CHECK(quits == 1);
     session.screen = Screen::StartupSync;
     input.handle({KEY_RIGHT}, 410);
-    assert(session.sync.failure_focus == 1);
+    CHECK(session.sync.failure_focus == 1);
     input.handle({KEY_ENTER}, 420);
-    assert(registry_opens == 2 && session.screen == Screen::Registry);
+    CHECK((registry_opens == 2 && session.screen == Screen::Registry));
     session.screen = Screen::StartupSync;
     input.handle({KEY_TAB}, 425);
-    assert(registry_opens == 3 && session.screen == Screen::Registry);
+    CHECK((registry_opens == 3 && session.screen == Screen::Registry));
     session.sync.startup_active = true;
     input.handle({KEY_B}, 430);
-    assert(session.screen == Screen::StartupSync && session.sync.startup_failed);
+    CHECK((session.screen == Screen::StartupSync && session.sync.startup_failed));
     session.sync.startup_active = false;
 
     session.screen = Screen::ErrorDialog;
     session.error.repairable = true;
     input.handle({KEY_ENTER}, 500);
-    assert(repairs == 1);
+    CHECK(repairs == 1);
     input.handle({KEY_B}, 510);
-    assert(backs == 3);
+    CHECK(backs == 3);
 
     auto *selected = session.catalog.selected_app();
+    REQUIRE(selected != nullptr);
     selected->installable = true;
     selected->installed = true;
     selected->version = "2.0";
@@ -305,91 +309,89 @@ int main()
             session.screen = origin;
             const int plans_before = plans;
             input.handle({KEY_7}, tick++);
-            assert(plans == plans_before + 1);
-            assert(planned_action == "upgrade" && planned_app == selected->id);
-            assert(session.screen == origin);
-            assert(detail.apply_plan_result(planned_action, planned_app, origin, 0, plan));
-            assert(session.screen == Screen::Confirm);
+            CHECK(plans == plans_before + 1);
+            CHECK((planned_action == "upgrade" && planned_app == selected->id));
+            CHECK(session.screen == origin);
+            CHECK(detail.apply_plan_result(planned_action, planned_app, origin, 0, plan));
+            CHECK(session.screen == Screen::Confirm);
             session.confirmation.focus() = 1;
             input.handle({static_cast<uint32_t>(cancel)}, tick++);
             if (cancel == KEY_ESC)
                 input.handle({KEY_ESC, 0, 0, true}, tick++);
-            assert(session.screen == origin);
-            assert(session.confirmation.action().empty());
-            assert(!session.exit_hint_visible && backs == backs_before_confirm);
+            CHECK(session.screen == origin);
+            CHECK(session.confirmation.action().empty());
+            CHECK((!session.exit_hint_visible && backs == backs_before_confirm));
         }
     }
     session.screen = Screen::Detail;
     input.handle({KEY_6}, tick++);
-    assert(planned_action == "reinstall");
+    CHECK(planned_action == "reinstall");
     detail.cancel_confirmation();
-    assert(session.screen == Screen::Detail);
+    CHECK(session.screen == Screen::Detail);
 
     session.screen = Screen::Home;
     selected->installed_version = selected->version;
     input.handle({KEY_7}, tick++);
-    assert(planned_action == "reinstall");
+    CHECK(planned_action == "reinstall");
     detail.cancel_confirmation();
-    assert(session.screen == Screen::Home);
+    CHECK(session.screen == Screen::Home);
     selected->installed = false;
     input.handle({KEY_7}, tick++);
-    assert(planned_action == "install");
+    CHECK(planned_action == "install");
     detail.cancel_confirmation();
-    assert(session.screen == Screen::Home);
+    CHECK(session.screen == Screen::Home);
     selected->installable = false;
     const int plans_before_blocked = plans;
     input.handle({KEY_7}, tick++);
-    assert(plans == plans_before_blocked);
-    assert(session.status.value() == "Only approved apps can install");
+    CHECK(plans == plans_before_blocked);
+    CHECK(session.status.value() == "Only approved apps can install");
     session.catalog.visible().clear();
     input.handle({KEY_7}, tick++);
-    assert(plans == plans_before_blocked && session.status.value() == "No selected app");
+    CHECK((plans == plans_before_blocked && session.status.value() == "No selected app"));
     session.catalog.rebuild_visible();
 
     // Root Esc opens a modal; dismissing it must not trigger the key's action.
     session.screen = Screen::Home;
     input.handle({KEY_ESC}, 1000);
     input.handle({KEY_ESC, 0, 0, true}, 1100);
-    assert(session.exit_hint_visible && quits == 1 && backs == 3);
+    CHECK((session.exit_hint_visible && quits == 1 && backs == 3));
     input.handle({KEY_ENTER}, 1200);
-    assert(!session.exit_hint_visible && session.screen == Screen::Home);
+    CHECK((!session.exit_hint_visible && session.screen == Screen::Home));
     input.handle({KEY_ENTER, 0, 0, false, true}, 1250);
-    assert(session.screen == Screen::Home);
+    CHECK(session.screen == Screen::Home);
     input.handle({KEY_ENTER, 0, 0, true}, 1300);
     input.handle({KEY_ENTER}, 1400);
-    assert(session.screen == Screen::Detail);
+    CHECK(session.screen == Screen::Detail);
 
     session.screen = Screen::Home;
     input.handle({KEY_ESC}, 2000);
     input.handle({KEY_ESC, 0, 0, true}, 2100);
-    assert(session.exit_hint_visible);
+    CHECK(session.exit_hint_visible);
     input.handle({KEY_ESC}, 2200);
     input.handle({KEY_ESC, 0, 0, true}, 2300);
-    assert(!session.exit_hint_visible && backs == 3);
+    CHECK((!session.exit_hint_visible && backs == 3));
 
     // Startup also offers the hint, while retaining the current sync screen.
     session.screen = Screen::StartupSync;
     input.handle({KEY_ESC}, 3000);
     input.handle({KEY_ESC, 0, 0, true}, 3100);
-    assert(session.exit_hint_visible && session.screen == Screen::StartupSync);
+    CHECK((session.exit_hint_visible && session.screen == Screen::StartupSync));
     input.handle({KEY_TAB}, 3200);
-    assert(!session.exit_hint_visible && session.screen == Screen::StartupSync);
+    CHECK((!session.exit_hint_visible && session.screen == Screen::StartupSync));
 
     // Holding Esc exits at 3s, never at the previous 1.2s threshold.
     input.handle({KEY_ESC}, 4000);
     input.handle({KEY_ESC, 0, 0, false, true}, 5200);
-    assert(quits == 1);
+    CHECK(quits == 1);
     input.handle({KEY_ESC, 0, 0, false, true}, 6999);
-    assert(quits == 1);
+    CHECK(quits == 1);
     input.handle({KEY_ESC, 0, 0, false, true}, 7000);
-    assert(quits == 2);
+    CHECK(quits == 2);
     input.handle({KEY_ESC, 0, 0, true}, 7100);
-    assert(quits == 2 && !session.exit_hint_visible);
+    CHECK((quits == 2 && !session.exit_hint_visible));
 
     // No-repeat keyboards must still exit when release reaches 3s.
     input.handle({KEY_ESC}, 8000);
     input.handle({KEY_ESC, 0, 0, true}, 11000);
-    assert(quits == 3 && !session.exit_hint_visible);
-
-    std::cout << "appstore input controller tests passed\n";
+    CHECK((quits == 3 && !session.exit_hint_visible));
 }

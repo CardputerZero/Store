@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/backend/appstore_install_report.hpp"
 #include "json.hpp"
 
@@ -40,7 +43,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-int checks = 0;
 constexpr const char *kHashA =
     "1cd3d7eabbf932632fa33dad1171eb2be51dbd961ae52276e5d43e67b5253027";
 constexpr const char *kHashB =
@@ -49,14 +51,6 @@ constexpr const char *kOldHashA =
     "ebcc6132ffee6e8fc64d8e93722f796749c8234eded33fc87f6813e317add2a3";
 constexpr const char *kDemoUuid =
     "a0d1f132-016d-54f3-9a46-9eda6c93fb0a";
-#define CHECK(condition)                                                                      \
-    do {                                                                                      \
-        ++checks;                                                                             \
-        if (!(condition)) {                                                                   \
-            std::cerr << "FAIL " << __LINE__ << ": " #condition "\n";                         \
-            std::exit(1);                                                                     \
-        }                                                                                     \
-    } while (0)
 
 std::string read_file(const fs::path &path)
 {
@@ -295,11 +289,11 @@ void hash_and_payload_cases()
     const json body = json::parse(payload);
     CHECK(body.is_object());
     CHECK(body.size() == 3);
-    CHECK(body.contains("schema_version") && body["schema_version"].is_number_integer());
+    CHECK((body.contains("schema_version") && body["schema_version"].is_number_integer()));
     CHECK(body["schema_version"].get<int>() == 1);
-    CHECK(body.contains("device_hash") && body["device_hash"].is_string());
+    CHECK((body.contains("device_hash") && body["device_hash"].is_string()));
     CHECK(body["device_hash"].get<std::string>() == hash);
-    CHECK(body.contains("package") && body["package"].is_string());
+    CHECK((body.contains("package") && body["package"].is_string()));
     CHECK(body["package"].get<std::string>() == "demo-package");
     CHECK(!body.contains("uuid"));
     CHECK(!body.contains("version"));
@@ -441,7 +435,7 @@ std::vector<fs::path> record_files(const fs::path &state)
 json read_json_file(const fs::path &path)
 {
     std::ifstream input(path);
-    CHECK(static_cast<bool>(input));
+    REQUIRE(static_cast<bool>(input));
     json value;
     input >> value;
     return value;
@@ -451,8 +445,8 @@ json read_record_entry(const fs::path &path)
 {
     json root = read_json_file(path);
     CHECK(root["schema_version"] == 1);
-    CHECK(root["entries"].is_array());
-    CHECK(root["entries"].size() == 1);
+    REQUIRE(root["entries"].is_array());
+    REQUIRE(root["entries"].size() == 1);
     return root["entries"][0];
 }
 
@@ -505,7 +499,7 @@ void queue_cases()
     using appstore::install_report::record_successful_install;
     char temp[] = "/tmp/appstore-install-report-unit.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path state = root / "state";
     const fs::path serial_file = root / "fake-serial";
@@ -519,7 +513,7 @@ void queue_cases()
 
     record_successful_install(state, "demo-package", kDemoUuid);
     auto files = record_files(state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     CHECK(files[0].filename().string() == std::string(kDemoUuid) + ".json");
     struct stat info {};
     CHECK(stat(files[0].c_str(), &info) == 0);
@@ -549,7 +543,7 @@ void queue_cases()
     // Dedupe keeps the original file, id, attempts and deadline untouched.
     record_successful_install(state, "demo-package", kDemoUuid);
     files = record_files(state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     CHECK(stat(files[0].c_str(), &info) == 0);
     CHECK(info.st_ino == initial_inode);
     CHECK(read_file(files[0]) == record_text);
@@ -627,7 +621,7 @@ void queue_cases()
     setenv("M5APPSTORE_INSTALL_REPORT_URL", "https://other.invalid/v1/installations", 1);
     flush_pending_reports(state);
     files = record_files(state);
-    CHECK(files.size() == before_contents.size());
+    REQUIRE(files.size() == before_contents.size());
     for (size_t i = 0; i < files.size(); ++i) {
         CHECK(read_file(files[i]) == before_contents[i]);
         CHECK(stat(files[i].c_str(), &info) == 0);
@@ -764,7 +758,7 @@ void queue_cases()
     for (const auto &file : files) {
         const json item = read_record_entry(file);
         ids.insert(item["id"].get<std::string>());
-        CHECK(item["uuid"].is_string() && item["id"] == item["uuid"]);
+        CHECK((item["uuid"].is_string() && item["id"] == item["uuid"]));
         CHECK(file.filename().string() == item["uuid"].get<std::string>() + ".json");
         CHECK(item["device_hash"] == kHashA);
         CHECK(item["hash_version"] == 1);
@@ -788,7 +782,7 @@ void lock_conflict_and_quarantine_cases()
     using appstore::install_report::record_successful_install;
     char temp[] = "/tmp/appstore-install-report-staging.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path serial_file = root / "fake-serial";
     write_file(serial_file, " 00001234ABCDEF01 \n");
@@ -816,7 +810,7 @@ void lock_conflict_and_quarantine_cases()
     CHECK(!fs::exists(state / "install-reports.json"));
     CHECK(!fs::exists(state / "install-reports.staged"));
     auto files = record_files(state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     struct stat info {};
     CHECK(stat(files[0].c_str(), &info) == 0);
     CHECK((info.st_mode & 0777) == 0600);
@@ -944,7 +938,7 @@ void timer_tick_cases()
     using appstore::install_report::run_install_report_tick;
     char temp[] = "/tmp/appstore-install-report-tick.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path state = root / "state";
     const fs::path serial_file = root / "fake-serial";
@@ -968,7 +962,7 @@ void timer_tick_cases()
     // Empty boot scan stops the timer once.
     run_install_report_tick(state);
     auto calls = read_lines(fake_log);
-    CHECK(calls.size() == 1);
+    REQUIRE(calls.size() == 1);
     CHECK(calls[0] == "--user --no-block stop appstore.timer");
     CHECK(!fs::exists(state / "install-reports.json"));
 
@@ -1061,7 +1055,7 @@ void timer_tick_cases()
     setenv("M5APPSTORE_INSTALL_REPORT_TEST_SYSTEMCTL", race_fake.c_str(), 1);
     run_install_report_tick(race_state);
     auto race_calls = read_lines(race_log);
-    CHECK(race_calls.size() == 2);
+    REQUIRE(race_calls.size() == 2);
     CHECK(race_calls[0] == "--user --no-block stop appstore.timer");
     CHECK(race_calls[1] == "--user --no-block start appstore.timer");
     CHECK(fs::exists(race_dir / "race-id.json"));
@@ -1123,7 +1117,7 @@ void storage_merge_and_directory_cases()
     using appstore::install_report::run_install_report_tick;
     char temp[] = "/tmp/appstore-install-report-storage.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const std::string endpoint = "https://localhost:8443/v1/installations";
     const std::string unmatched_endpoint =
@@ -1295,7 +1289,7 @@ void uuid_storage_and_occupancy_cases()
     using appstore::install_report::run_install_report_tick;
     char temp[] = "/tmp/appstore-install-report-uuid.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path serial_file = root / "fake-serial";
     write_file(serial_file, "00001234abcdef01");
@@ -1311,7 +1305,7 @@ void uuid_storage_and_occupancy_cases()
     record_successful_install(upper_state, "upper-package",
                               "A0D1F132-016D-54F3-9A46-9EDA6C93FB0A");
     auto files = record_files(upper_state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     CHECK(files[0].filename().string() == std::string(kDemoUuid) + ".json");
     const json upper_entry = read_record_entry(files[0]);
     CHECK(upper_entry["id"] == kDemoUuid);
@@ -1369,7 +1363,7 @@ void uuid_storage_and_occupancy_cases()
     CHECK(fs::exists(corrupt_rejected));
     CHECK(read_file(corrupt_rejected) == corrupt_bytes);
     files = record_files(corrupt_state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     CHECK(files[0].filename().string() == corrupt_uuid + ".json");
     const json recovered = read_record_entry(files[0]);
     CHECK(recovered["uuid"] == corrupt_uuid);
@@ -1663,13 +1657,13 @@ void curl_transport_failure_case()
     using appstore::install_report::flush_pending_reports;
     char temp[] = "/tmp/appstore-install-report-transport.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path state = root / "state";
     fs::create_directories(state);
 
     const int listener = socket(AF_INET, SOCK_STREAM, 0);
-    CHECK(listener >= 0);
+    REQUIRE(listener >= 0);
     int reuse = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
     sockaddr_in address {};
@@ -1811,7 +1805,7 @@ void async_nonblocking_case()
     using appstore::install_report::record_successful_install;
     using appstore::install_report::request_async_flush;
     const int listener = socket(AF_INET, SOCK_STREAM, 0);
-    CHECK(listener >= 0);
+    REQUIRE(listener >= 0);
     int reuse = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
     sockaddr_in address {};
@@ -1826,7 +1820,7 @@ void async_nonblocking_case()
 
     char temp[] = "/tmp/appstore-install-report-async.XXXXXX";
     char *created = mkdtemp(temp);
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path state = root / "state";
     const fs::path serial_file = root / "fake-serial";
@@ -1861,7 +1855,7 @@ void async_nonblocking_case()
     }
     CHECK(attempted);
     const auto files = record_files(state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     const json entry = read_record_entry(files[0]);
     CHECK(entry["package"] == "slow-package");
     const auto stop_started = std::chrono::steady_clock::now();
@@ -1882,7 +1876,7 @@ void async_nonblocking_case()
 
 }  // namespace
 
-int main()
+TEST_CASE("install report unit tests")
 {
     package_name_cases();
     report_url_cases();
@@ -1900,6 +1894,4 @@ int main()
     curl_transport_failure_case();
     async_nonblocking_case();
 #endif
-    std::cout << "install report unit tests passed: " << checks << " checks\n";
-    return 0;
 }

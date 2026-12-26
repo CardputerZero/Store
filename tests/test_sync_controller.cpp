@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "sync_controller.hpp"
 
-#include <cassert>
 #include <condition_variable>
-#include <iostream>
 #include <mutex>
 
 namespace appstore {
@@ -26,7 +27,7 @@ std::string sync_status_message(const std::string &output)
 
 } // namespace appstore
 
-int main()
+TEST_CASE("sync controller handles startup sync, failures and cancellation")
 {
     using namespace appstore_ui;
     AppStoreTaskCoordinator coordinator;
@@ -41,9 +42,16 @@ int main()
         worker_done.notify_all();
     });
     int backend_calls = 0;
+    std::mutex backend_args_mutex;
+    int checked_backend_calls = 0;
+    bool backend_args_valid = true;
     AppStoreTaskService tasks(coordinator, workers,
         [&](const std::vector<std::string> &args, int *rc) {
-            assert(args == std::vector<std::string>({"--sync"}));
+            {
+                std::lock_guard<std::mutex> lock(backend_args_mutex);
+                if (args != std::vector<std::string>({"--sync"})) backend_args_valid = false;
+                ++checked_backend_calls;
+            }
             const int call = ++backend_calls;
             if (call == 1) {
                 std::unique_lock<std::mutex> lock(mutex);
@@ -87,13 +95,13 @@ int main()
     };
 
     controller.initialize_startup("https://registry.example");
-    assert(session.screen == Screen::StartupSync && session.sync.startup_active);
+    CHECK((session.screen == Screen::StartupSync && session.sync.startup_active));
     controller.start(false, 100);
-    assert(controller.running());
+    CHECK(controller.running());
     controller.poll(200, 200);
-    assert(session.sync.status.phase == "download");
-    assert(session.sync.animation_phase == 1);
-    assert(renders >= 1);
+    CHECK(session.sync.status.phase == "download");
+    CHECK(session.sync.animation_phase == 1);
+    CHECK(renders >= 1);
     {
         std::lock_guard<std::mutex> lock(mutex);
         release_first = true;
@@ -101,13 +109,13 @@ int main()
     release_worker.notify_all();
     wait_for(1);
     controller.poll(400, 200);
-    assert(session.screen == Screen::StartupSync && session.sync.startup_active);
-    assert(session.sync.status.phase == "catalog");
-    assert(session.sync.status.detail == "Preparing app catalog...");
-    assert(session.sync.status.percent == -1);
-    assert(session.status.value() == "Catalog synced");
-    assert(summaries == 1 && last_summary_purpose == SummaryPurpose::StartupCatalog &&
-           registry_refreshes == 1);
+    CHECK((session.screen == Screen::StartupSync && session.sync.startup_active));
+    CHECK(session.sync.status.phase == "catalog");
+    CHECK(session.sync.status.detail == "Preparing app catalog...");
+    CHECK(session.sync.status.percent == -1);
+    CHECK(session.status.value() == "Catalog synced");
+    CHECK((summaries == 1 && last_summary_purpose == SummaryPurpose::StartupCatalog &&
+           registry_refreshes == 1));
 
     session.sync.startup_active = false;
     session.screen = Screen::Home;
@@ -115,16 +123,16 @@ int main()
     controller.start(true, 500);
     wait_for(2);
     controller.poll(600, 200);
-    assert(summaries == 2 && registry_refreshes == 2);
+    CHECK((summaries == 2 && registry_refreshes == 2));
 
     controller.initialize_startup("https://registry.example");
     controller.start(false, 700);
     wait_for(3);
     controller.poll(800, 200);
-    assert(session.screen == Screen::StartupSync && session.sync.startup_active &&
-           session.sync.startup_failed);
-    assert(session.sync.failure_focus == 0);
-    assert(summaries == 2);
+    CHECK((session.screen == Screen::StartupSync && session.sync.startup_active &&
+           session.sync.startup_failed));
+    CHECK(session.sync.failure_focus == 0);
+    CHECK(summaries == 2);
     session.sync.startup_active = false;
     session.screen = Screen::Home;
 
@@ -132,10 +140,10 @@ int main()
     controller.start(false, 900);
     wait_for(4);
     controller.poll(1000, 200);
-    assert(session.screen == Screen::StartupSync);
-    assert(session.sync.startup_failed && session.sync.startup_active);
-    assert(session.error.title == "Cannot Connect to Store");
-    assert(summaries == 2);
+    CHECK(session.screen == Screen::StartupSync);
+    CHECK((session.sync.startup_failed && session.sync.startup_active));
+    CHECK(session.error.title == "Cannot Connect to Store");
+    CHECK(summaries == 2);
     session.sync.startup_active = false;
     session.screen = Screen::Home;
 
@@ -143,12 +151,14 @@ int main()
     controller.start(false, 1100);
     wait_for(5);
     controller.poll(1200, 200);
-    assert(session.screen == Screen::StartupSync && session.sync.startup_active &&
-           session.sync.startup_failed);
-    assert(session.error.message == "Wi-Fi unavailable" && session.error.detail.empty());
-    assert(summaries == 2);
+    CHECK((session.screen == Screen::StartupSync && session.sync.startup_active &&
+           session.sync.startup_failed));
+    CHECK((session.error.message == "Wi-Fi unavailable" && session.error.detail.empty()));
+    CHECK(summaries == 2);
 
-    assert(registry_refreshes == 5);
-    assert(controller.cancel() && cancels == 1);
-    std::cout << "sync controller tests passed\n";
+    CHECK(registry_refreshes == 5);
+    CHECK((controller.cancel() && cancels == 1));
+    std::lock_guard<std::mutex> lock(backend_args_mutex);
+    CHECK(checked_backend_calls == 5);
+    CHECK(backend_args_valid);
 }

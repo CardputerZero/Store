@@ -4,18 +4,19 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "package_job_service.hpp"
 
-#include <cassert>
 #include <condition_variable>
-#include <iostream>
 #include <mutex>
 
-int main()
+TEST_CASE("PackageJobService pending worker lifecycle and backend arguments")
 {
     appstore_ui::PackageJobService service(
         [](const std::vector<std::string> &args, int *rc) {
-            assert(args[0] == "--prepare-package");
+            CHECK(args[0] == "--prepare-package");
             *rc = 0;
             return std::string("PACKAGE_JOB\tinstall\t/tmp/pkg\t0\t\ttx\t/tmp/pending\n");
         });
@@ -28,25 +29,24 @@ int main()
         finished = true;
         done.notify_one();
     });
-    assert(service.start_pending_worker(179, 80, workers) ==
-           appstore_ui::PackageWorkerStart::NotReady);
-    assert(appstore_ui::PackageJobService::backend_arguments(service.state()) ==
-           std::vector<std::string>({"--prepare-package", "install", "app-id"}));
+    CHECK(service.start_pending_worker(179, 80, workers) ==
+          appstore_ui::PackageWorkerStart::NotReady);
+    CHECK(appstore_ui::PackageJobService::backend_arguments(service.state()) ==
+          std::vector<std::string>({"--prepare-package", "install", "app-id"}));
     service.state().phase = appstore_ui::PackageJobPhase::Repair;
-    assert(appstore_ui::PackageJobService::backend_arguments(service.state()) ==
-           std::vector<std::string>({"--repair-package-transaction", "app-id"}));
+    CHECK(appstore_ui::PackageJobService::backend_arguments(service.state()) ==
+          std::vector<std::string>({"--repair-package-transaction", "app-id"}));
     service.state().phase = appstore_ui::PackageJobPhase::Prepare;
-    assert(service.start_pending_worker(180, 80, workers) ==
-           appstore_ui::PackageWorkerStart::Started);
+    CHECK(service.start_pending_worker(180, 80, workers) ==
+          appstore_ui::PackageWorkerStart::Started);
     std::unique_lock<std::mutex> lock(mutex);
     done.wait(lock, [&]() { return finished; });
     const auto result = service.state().result_snapshot();
-    assert(result.done && result.rc == 0);
-    assert(result.output.find("PACKAGE_JOB") != std::string::npos);
+    CHECK((result.done && result.rc == 0));
+    CHECK(result.output.find("PACKAGE_JOB") != std::string::npos);
 
     service.state().phase = appstore_ui::PackageJobPhase::Finalize;
     service.state().transaction_id = "tx";
-    assert(appstore_ui::PackageJobService::backend_arguments(service.state()) ==
-           std::vector<std::string>({"--finalize-package", "install", "app-id", "tx"}));
-    std::cout << "package job service tests passed\n";
+    CHECK(appstore_ui::PackageJobService::backend_arguments(service.state()) ==
+          std::vector<std::string>({"--finalize-package", "install", "app-id", "tx"}));
 }

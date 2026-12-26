@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "catalog_controller.hpp"
 
 #include <algorithm>
-#include <cassert>
-#include <iostream>
 
 namespace appstore {
 
@@ -28,7 +29,7 @@ void sort_apps(std::vector<StoreApp> &apps, SortRule rule)
 
 } // namespace appstore
 
-int main()
+TEST_CASE("catalog controller")
 {
     using namespace appstore_ui;
     AppStoreSessionState session;
@@ -36,10 +37,10 @@ int main()
     int refreshes = 0;
     CatalogController controller(session, share_code, [&]() { ++refreshes; });
 
-    assert(controller.ensure_selected() == nullptr);
-    assert(refreshes == 1);
-    assert(!controller.open_detail());
-    assert(session.status.value() == "Catalog is still loading");
+    REQUIRE(controller.ensure_selected() == nullptr);
+    CHECK(refreshes == 1);
+    CHECK(!controller.open_detail());
+    CHECK(session.status.value() == "Catalog is still loading");
 
     auto make_app = [](const char *id, const char *code, const char *name,
                        const char *category) {
@@ -60,114 +61,116 @@ int main()
                     make_app("c-id", "CCCC", "Gamma", "Games")};
     summary.repo_status = "3 apps";
     controller.apply_summary(summary);
-    assert(session.catalog.current_category_name() == "All");
-    assert((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
-    assert(!session.catalog.select_category_by_name("Recommended"));
-    assert(session.catalog.visible().size() == 3);
-    assert(controller.open_detail() && session.screen == Screen::Detail);
+    CHECK(session.catalog.current_category_name() == "All");
+    CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
+    CHECK(!session.catalog.select_category_by_name("Recommended"));
+    CHECK(session.catalog.visible().size() == 3);
+    CHECK((controller.open_detail() && session.screen == Screen::Detail));
 
     controller.select_adjacent_app(-1);
-    assert(session.catalog.selected_index() == 2);
+    CHECK(session.catalog.selected_index() == 2);
     controller.select_adjacent_app(1);
-    assert(session.catalog.selected_index() == 0);
+    CHECK(session.catalog.selected_index() == 0);
     controller.select_adjacent_category(1);
-    assert(session.catalog.current_category_name() == "Tools");
-    assert(!session.catalog.select_category_by_name("Installed"));
+    CHECK(session.catalog.current_category_name() == "Tools");
+    CHECK(!session.catalog.select_category_by_name("Installed"));
     controller.select_adjacent_category(1);
-    assert(session.catalog.current_category_name() == "All");
+    CHECK(session.catalog.current_category_name() == "All");
     controller.select_adjacent_category(-1);
-    assert(session.catalog.current_category_name() == "Tools");
+    CHECK(session.catalog.current_category_name() == "Tools");
 
     session.catalog.select_category_by_name("All");
     session.catalog.rebuild_visible();
-    assert(controller.select_visible_app_by_id("b-id"));
+    REQUIRE(controller.select_visible_app_by_id("b-id"));
     controller.cycle_sort_rule();
-    assert(session.catalog.sort_rule() == appstore::SortRule::New);
-    assert(session.catalog.selected_app()->id == "b-id");
+    CHECK(session.catalog.sort_rule() == appstore::SortRule::New);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "b-id");
 
     controller.open_share_code(1000);
     share_code.input() = "aaaa";
     controller.submit_share_code();
-    assert(session.screen == Screen::Detail);
-    assert(session.catalog.selected_app()->id == "a-id");
+    CHECK(session.screen == Screen::Detail);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "a-id");
 
     controller.open_search();
     session.search.input() = "Tools";
     controller.submit_search();
-    assert(session.search.results_active());
-    assert(session.search.results().size() == 2);
+    CHECK(session.search.results_active());
+    CHECK(session.search.results().size() == 2);
     session.search.move_selection(1);
     controller.open_selected_search_result();
-    assert(session.screen == Screen::Detail);
-    assert(session.catalog.selected_app()->category == "Tools");
-    assert(!session.search.results_active());
+    CHECK(session.screen == Screen::Detail);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->category == "Tools");
+    CHECK(!session.search.results_active());
 
     controller.open_share_code(2000);
     share_code.input().clear();
     controller.submit_share_code();
-    assert(share_code.message() == "Type a share code first.");
+    CHECK(share_code.message() == "Type a share code first.");
 
     summary.apps[1].installed = true;
     controller.apply_summary(summary);
-    assert((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
-    assert(session.catalog.select_category_by_name("Installed"));
+    CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
+    CHECK(session.catalog.select_category_by_name("Installed"));
     session.catalog.rebuild_visible();
-    assert(session.catalog.current_category_name() == "Installed");
-    assert(session.catalog.visible().size() == 1);
-    assert(session.catalog.selected_app()->id == "a-id");
+    CHECK(session.catalog.current_category_name() == "Installed");
+    CHECK(session.catalog.visible().size() == 1);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "a-id");
     summary.apps[1].installed = false;
     controller.apply_summary(summary);
-    assert(session.catalog.current_category_name() == "All");
-    assert(!session.catalog.select_category_by_name("Installed"));
-    assert(session.catalog.visible().size() == 3);
+    CHECK(session.catalog.current_category_name() == "All");
+    CHECK(!session.catalog.select_category_by_name("Installed"));
+    CHECK(session.catalog.visible().size() == 3);
 
     // Ignore even an explicitly supplied empty Installed category from a registry.
     summary.categories.insert(summary.categories.begin() + 2, "Installed");
     controller.apply_summary(summary);
-    assert(!session.catalog.select_category_by_name("Installed"));
+    CHECK(!session.catalog.select_category_by_name("Installed"));
     session.catalog.select_category_by_name("Tools");
     summary.apps[1].installed = true;
     controller.apply_summary(summary);
-    assert(session.catalog.current_category_name() == "Tools");
-    assert(std::count(session.catalog.categories().begin(), session.catalog.categories().end(), "Installed") == 1);
+    CHECK(session.catalog.current_category_name() == "Tools");
+    CHECK(std::count(session.catalog.categories().begin(), session.catalog.categories().end(), "Installed") == 1);
     summary.apps[1].installed = false;
     controller.apply_summary(summary);
-    assert(session.catalog.current_category_name() == "Tools");
+    CHECK(session.catalog.current_category_name() == "Tools");
 
     // Older summaries must not restore the retired synthetic category.
     summary.categories = {"Recommended", "All", "Installed", "Tools", "Recommended"};
     controller.apply_summary(summary);
-    assert((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
-    assert(session.catalog.current_category_name() == "Tools");
-    assert(!session.catalog.select_category_by_name("Recommended"));
-    assert(session.catalog.apps()[0].recommended);
+    CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
+    CHECK(session.catalog.current_category_name() == "Tools");
+    CHECK(!session.catalog.select_category_by_name("Recommended"));
+    CHECK(session.catalog.apps()[0].recommended);
 
     session.catalog.categories().insert(session.catalog.categories().begin(), "Recommended");
-    assert(session.catalog.select_category_by_name("Recommended"));
+    CHECK(session.catalog.select_category_by_name("Recommended"));
     summary.categories.clear();
     controller.apply_summary(summary);
-    assert(session.catalog.current_category_name() == "All");
-    assert((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
-    assert(session.catalog.visible().size() == 3);
+    CHECK(session.catalog.current_category_name() == "All");
+    CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Tools"}));
+    CHECK(session.catalog.visible().size() == 3);
 
     summary.warning = "Package installation still running";
     summary.package_running = true;
     controller.apply_summary(summary);
-    assert(session.package_running);
-    assert(session.status.value() == "Package installation still running");
+    CHECK(session.package_running);
+    CHECK(session.status.value() == "Package installation still running");
     summary.warning.clear();
     summary.package_running = false;
     controller.apply_summary(summary);
-    assert(!session.package_running);
-    assert(session.status.value().empty());
+    CHECK(!session.package_running);
+    CHECK(session.status.value().empty());
     summary.package_running = true;
     summary.saw_meta = true;
     controller.apply_summary(summary);
-    assert(session.package_running);
+    CHECK(session.package_running);
     appstore::SummaryData failed;
     failed.warning = "Unable to load cache";
     controller.apply_summary(failed);
-    assert(session.package_running);
-
-    std::cout << "catalog controller tests passed\n";
+    CHECK(session.package_running);
 }

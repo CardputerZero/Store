@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 // Verifies UI-mode asynchronous reporting fallback and timer hand-off:
 //  * native_backend_capture returns without waiting for report network I/O;
 //  * the event is stored as an independent install-reports.d file;
@@ -45,19 +48,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-int checks = 0;
 constexpr const char *kDemoUuid =
     "a0d1f132-016d-54f3-9a46-9eda6c93fb0a";
 constexpr const char *kFutureUuid =
     "6d8f3b2c-4a71-4e95-8c02-1f5a7d9e3b64";
-#define CHECK(condition)                                                                      \
-    do {                                                                                      \
-        ++checks;                                                                             \
-        if (!(condition)) {                                                                   \
-            std::cerr << "FAIL " << __LINE__ << ": " #condition "\n";                         \
-            std::exit(1);                                                                     \
-        }                                                                                     \
-    } while (0)
 
 void write_text(const fs::path &path, const std::string &value, mode_t mode = 0644)
 {
@@ -103,7 +97,7 @@ bool read_json_quiet(const fs::path &path, json &value)
 json read_json(const fs::path &path)
 {
     json value;
-    CHECK(read_json_quiet(path, value));
+    REQUIRE(read_json_quiet(path, value));
     return value;
 }
 
@@ -132,8 +126,8 @@ std::vector<fs::path> record_files(const fs::path &state)
 json record_entry(const fs::path &path)
 {
     const json root = read_json(path);
-    CHECK(root["entries"].is_array());
-    CHECK(root["entries"].size() == 1);
+    REQUIRE(root["entries"].is_array());
+    REQUIRE(root["entries"].size() == 1);
     return root["entries"][0];
 }
 
@@ -198,7 +192,7 @@ void queue_lock_contention_case(const fs::path &root, const std::string &endpoin
     const std::string record_before = read_file(record_path);
     const int lock_fd = ::open((state / "install-reports.lock").c_str(),
                                O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-    CHECK(lock_fd >= 0);
+    REQUIRE(lock_fd >= 0);
     CHECK(flock(lock_fd, LOCK_EX | LOCK_NB) == 0);
     request_async_flush(state);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -359,24 +353,22 @@ json make_pending(const std::string &tx, const fs::path &cache)
 
 }  // namespace
 
-int main(int argc, char **argv)
+TEST_CASE("native UI async install report")
 {
-    if (argc > 1) return harness_main(argc, argv);
-
     clear_proxy_environment();
     setenv("M5APPSTORE_INSTALL_REPORT_URL", "", 1);
     const int listener = socket(AF_INET, SOCK_STREAM, 0);
-    CHECK(listener >= 0);
+    REQUIRE(listener >= 0);
     int reuse = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
     sockaddr_in address {};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = 0;
-    CHECK(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
-    CHECK(listen(listener, 8) == 0);
+    REQUIRE(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
+    REQUIRE(listen(listener, 8) == 0);
     socklen_t length = sizeof(address);
-    CHECK(getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length) == 0);
+    REQUIRE(getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length) == 0);
     const int port = ntohs(address.sin_port);
 
     const char *tmp_env = std::getenv("TMPDIR");
@@ -386,7 +378,7 @@ int main(int argc, char **argv)
     std::vector<char> temp(temp_template.begin(), temp_template.end());
     temp.push_back('\0');
     char *created = mkdtemp(temp.data());
-    CHECK(created != nullptr);
+    REQUIRE(created != nullptr);
     const fs::path root = created;
     const fs::path bin = root / "bin";
     const fs::path state = root / "state";
@@ -440,7 +432,7 @@ int main(int argc, char **argv)
     CHECK(elapsed_ms < 500);
     CHECK(!fs::exists(state / "pending-package.json"));
     CHECK(!fs::exists(state / "install-reports.json"));
-    CHECK(record_files(state).size() == 1);
+    REQUIRE(record_files(state).size() == 1);
     CHECK(record_files(state)[0].filename().string() ==
           std::string(kDemoUuid) + ".json");
 
@@ -465,7 +457,7 @@ int main(int argc, char **argv)
                              .count();
     CHECK(stop_ms < 500);
     auto files = record_files(state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     json entry = record_entry(files[0]);
     CHECK(entry.size() == 8);
     CHECK(entry["package"] == "demo-package");
@@ -493,7 +485,7 @@ int main(int argc, char **argv)
                                   .count();
     CHECK(slow_stop_ms < 500);
     files = record_files(state);
-    CHECK(files.size() == 1);
+    REQUIRE(files.size() == 1);
     const json preserved = record_entry(files[0]);
     CHECK(preserved["package"] == "demo-package");
     CHECK(preserved["uuid"] == kDemoUuid);
@@ -578,7 +570,7 @@ int main(int argc, char **argv)
                             "\tdemo-package\t1.2.0") !=
           std::string::npos);
     CHECK(timer_elapsed_ms < 500);
-    CHECK(record_files(timer_state).size() == 1);
+    REQUIRE(record_files(timer_state).size() == 1);
     CHECK(record_files(timer_state)[0].filename().string() ==
           std::string(kDemoUuid) + ".json");
     std::ifstream timer_log_input(timer_log);
@@ -589,7 +581,7 @@ int main(int argc, char **argv)
     const json timer_entry =
         record_entry(record_files(timer_state)[0]);
     CHECK(timer_entry["attempts"] == 0);
-    CHECK(timer_entry["id"] == kDemoUuid && timer_entry["uuid"] == kDemoUuid);
+    CHECK((timer_entry["id"] == kDemoUuid && timer_entry["uuid"] == kDemoUuid));
     const int threads_after_timer = thread_count();
     if (threads_before_timer > 0 && threads_after_timer > 0)
         CHECK(threads_after_timer == threads_before_timer);
@@ -640,6 +632,13 @@ int main(int argc, char **argv)
     unsetenv("M5APPSTORE_INSTALL_REPORT_TIMEOUT");
     setenv("M5APPSTORE_INSTALL_REPORT_URL", "", 1);
     close(listener);
-    std::cout << "native UI async report tests passed: " << checks << " checks\n";
-    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1) return harness_main(argc, argv);
+
+    doctest::Context context;
+    context.applyCommandLine(argc, argv);
+    return context.run();
 }

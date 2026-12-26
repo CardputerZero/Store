@@ -4,15 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "detached_worker_launcher.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <condition_variable>
-#include <iostream>
 #include <mutex>
 
-int main()
+TEST_CASE("detached worker launcher runs the task and reports start and finish")
 {
     std::atomic<int> starts{0};
     std::atomic<int> finishes{0};
@@ -25,13 +26,12 @@ int main()
             ++finishes;
             done.notify_one();
         });
-    assert(workers.start([&]() {
+    REQUIRE(workers.start([&]() {
         std::lock_guard<std::mutex> lock(mutex);
         ran = true;
     }) == 0);
     std::unique_lock<std::mutex> lock(mutex);
     done.wait(lock, [&]() { return finishes.load() == 1; });
-    assert(ran);
-    assert(starts.load() == 1);
-    std::cout << "detached worker launcher tests passed\n";
+    CHECK(ran);
+    CHECK(starts.load() == 1);
 }

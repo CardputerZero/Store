@@ -9,6 +9,9 @@
 // 4xx/empty-body failures, bounded concurrency and cancellation while a request
 // is already connected but has not received its response yet.
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/backend/appstore_curl_multi.hpp"
 
 #include <arpa/inet.h>
@@ -30,10 +33,10 @@
 
 #ifndef APPSTORE_USE_LIBCURL
 
-int main()
+TEST_CASE("curl multi worker tests skipped: libcurl transport not compiled in")
 {
     std::cout << "curl multi worker tests skipped: libcurl transport not compiled in\n";
-    return 0;
+    MESSAGE("libcurl transport not compiled in");
 }
 
 #else
@@ -41,16 +44,6 @@ int main()
 namespace {
 
 namespace fs = std::filesystem;
-
-int checks = 0;
-#define CHECK(condition)                                                                      \
-    do {                                                                                      \
-        ++checks;                                                                             \
-        if (!(condition)) {                                                                   \
-            std::cerr << "FAIL " << __LINE__ << ": " #condition "\n";                         \
-            std::exit(1);                                                                     \
-        }                                                                                     \
-    } while (0)
 
 std::string read_file(const fs::path &path)
 {
@@ -90,17 +83,17 @@ public:
     LocalHttpServer()
     {
         listener_ = socket(AF_INET, SOCK_STREAM, 0);
-        CHECK(listener_ >= 0);
+        REQUIRE(listener_ >= 0);
         int reuse = 1;
         setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
-        CHECK(bind(listener_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
-        CHECK(listen(listener_, 64) == 0);
+        REQUIRE(bind(listener_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
+        REQUIRE(listen(listener_, 64) == 0);
         socklen_t length = sizeof(address);
-        CHECK(getsockname(listener_, reinterpret_cast<sockaddr *>(&address), &length) == 0);
+        REQUIRE(getsockname(listener_, reinterpret_cast<sockaddr *>(&address), &length) == 0);
         port_ = ntohs(address.sin_port);
         accept_thread_ = std::thread([this]() { accept_loop(); });
     }
@@ -219,7 +212,7 @@ void batch_cases(LocalHttpServer &server, const fs::path &root)
         {server.url("/ok2"), (root / "two.bin").string()},
     };
     const std::vector<bool> results = appstore::curl_multi_download_batch(downloads, nullptr, 10);
-    CHECK(results.size() == downloads.size());
+    REQUIRE(results.size() == downloads.size());
     CHECK(results[0]);
     CHECK(results[1]);
     CHECK(read_file(root / "nested/one.bin") == "first-body");
@@ -231,7 +224,7 @@ void batch_cases(LocalHttpServer &server, const fs::path &root)
         {{server.url("/missing"), (root / "missing.bin").string()},
          {server.url("/empty"), (root / "empty.bin").string()}},
         nullptr, 10);
-    CHECK(failed.size() == 2);
+    REQUIRE(failed.size() == 2);
     CHECK(!failed[0]);
     CHECK(!failed[1]);
     CHECK(!fs::exists(root / "missing.bin"));
@@ -248,7 +241,7 @@ void concurrency_cases(LocalHttpServer &server, const fs::path &root)
             {server.url("/slow"), (root / ("slow-" + std::to_string(index) + ".bin")).string()});
     }
     const std::vector<bool> results = appstore::curl_multi_download_batch(downloads, nullptr, 10);
-    CHECK(results.size() == downloads.size());
+    REQUIRE(results.size() == downloads.size());
     for (bool result : results) CHECK(result);
     CHECK(server.max_concurrency() >= 2);
     CHECK(server.max_concurrency() <= 6);
@@ -268,8 +261,8 @@ void concurrent_submit_cases(LocalHttpServer &server, const fs::path &root)
     });
     one.join();
     two.join();
-    CHECK(first.size() == 1 && first[0]);
-    CHECK(second.size() == 1 && second[0]);
+    CHECK((first.size() == 1 && first[0]));
+    CHECK((second.size() == 1 && second[0]));
     CHECK(read_file(root / "submit-one.bin") == "first-body");
     CHECK(read_file(root / "submit-two.bin") == "second-body");
 }
@@ -303,30 +296,56 @@ void cancellation_cases(LocalHttpServer &server, const fs::path &root)
     const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(total);
     std::cout << "cancel latency: " << cancel_latency.count() << " ms (total " << total_ms.count()
               << " ms)\n";
-    CHECK(results.size() == 1);
+    REQUIRE(results.size() == 1);
     CHECK(!results[0]);
     CHECK(cancel_latency.count() < 1000);
     CHECK(!fs::exists(destination));
     CHECK(!fs::exists(destination.string() + ".tmp"));
 }
 
+// Owns the per-case temporary directory so it is removed only after the local
+// HTTP server (declared after it in each test case) has stopped.
+struct TempRoot {
+    explicit TempRoot(const std::string &name)
+        : path(fs::temp_directory_path() / ("appstore-curl-multi-" + name + "-" + std::to_string(getpid())))
+    {
+        fs::remove_all(path);
+        fs::create_directories(path);
+    }
+
+    ~TempRoot() { fs::remove_all(path); }
+
+    fs::path path;
+};
+
 }  // namespace
 
-int main()
+TEST_CASE("curl multi worker batch downloads and rejects 4xx or empty bodies")
 {
-    const fs::path root = fs::temp_directory_path() / ("appstore-curl-multi-" + std::to_string(getpid()));
-    fs::remove_all(root);
-    fs::create_directories(root);
-    {
-        LocalHttpServer server;
-        batch_cases(server, root);
-        concurrency_cases(server, root);
-        concurrent_submit_cases(server, root);
-        cancellation_cases(server, root);
-    }
-    fs::remove_all(root);
-    std::cout << "curl multi worker tests passed: " << checks << " checks\n";
-    return 0;
+    TempRoot root("batch");
+    LocalHttpServer server;
+    batch_cases(server, root.path);
+}
+
+TEST_CASE("curl multi worker bounds concurrent transfers")
+{
+    TempRoot root("concurrency");
+    LocalHttpServer server;
+    concurrency_cases(server, root.path);
+}
+
+TEST_CASE("curl multi worker serves concurrent batch submissions")
+{
+    TempRoot root("concurrent-submit");
+    LocalHttpServer server;
+    concurrent_submit_cases(server, root.path);
+}
+
+TEST_CASE("curl multi worker cancels a request blocked waiting for its response")
+{
+    TempRoot root("cancellation");
+    LocalHttpServer server;
+    cancellation_cases(server, root.path);
 }
 
 #endif

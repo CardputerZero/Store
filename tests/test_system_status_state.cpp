@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "system_status_state.hpp"
 
-#include <cassert>
-#include <iostream>
-
-int main()
+TEST_CASE("SystemStatusState::reset clears cached status fields")
 {
     appstore_ui::SystemStatusState state;
     state.wifi.connected = 1;
@@ -18,9 +18,8 @@ int main()
     state.rendered_warning = appstore_ui::LowBatteryWarning::Low;
     state.refresh_tick = 100;
     state.reset();
-    assert(!state.wifi.connected);
-    assert(!state.battery.valid);
-    assert(state.rendered_warning == appstore_ui::LowBatteryWarning::None);
-    assert(state.refresh_tick == 0);
-    std::cout << "system status state tests passed\n";
+    CHECK(!state.wifi.connected);
+    CHECK(!state.battery.valid);
+    CHECK(state.rendered_warning == appstore_ui::LowBatteryWarning::None);
+    CHECK(state.refresh_tick == 0);
 }

@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "appstore_task_service.hpp"
 
-#include <cassert>
 #include <condition_variable>
 #include <iostream>
 #include <mutex>
 
-int main()
+TEST_CASE("AppStoreTaskService runs summary/sync/package-status/plan/screenshots end to end")
 {
     appstore_ui::AppStoreTaskCoordinator tasks;
     std::mutex mutex;
@@ -29,7 +31,7 @@ int main()
                 return std::string("SYNC\t1\n");
             if (args == std::vector<std::string>({"--fetch-screenshots", "app-id"}))
                 return std::string("SCREENSHOT\tapp-id\t/tmp/shot.png\n");
-            assert(args == std::vector<std::string>({"--plan", "app-id"}));
+            CHECK(args == std::vector<std::string>({"--plan", "app-id"}));
             return std::string("PLAN\n");
         });
     auto wait_for_worker = [&](int expected) {
@@ -37,7 +39,7 @@ int main()
         done.wait(lock, [&]() { return finished >= expected; });
     };
 
-    assert(service.request_summary(appstore::SortRule::New,
+    REQUIRE(service.request_summary(appstore::SortRule::New,
         [](appstore::SortRule rule) {
             appstore::SummaryData result;
             result.repo_status = rule == appstore::SortRule::New ? "new" : "wrong";
@@ -47,18 +49,18 @@ int main()
     wait_for_worker(1);
     appstore_ui::SummaryRequest summary_request;
     appstore::SummaryData summary;
-    assert(tasks.summary().take_result(summary_request, summary));
-    assert(summary.repo_status == "new");
-    assert(summary_request.purpose == appstore_ui::SummaryPurpose::StartupCatalog);
+    CHECK(tasks.summary().take_result(summary_request, summary));
+    CHECK(summary.repo_status == "new");
+    CHECK(summary_request.purpose == appstore_ui::SummaryPurpose::StartupCatalog);
 
-    assert(service.start_sync(true) == appstore_ui::TaskStartResult::Started);
+    REQUIRE(service.start_sync(true) == appstore_ui::TaskStartResult::Started);
     wait_for_worker(2);
     appstore_ui::SyncRequest sync_request;
     std::string sync_output;
-    assert(tasks.sync().take_result(sync_request, sync_output));
-    assert(sync_request.refresh_registries_after && sync_output == "SYNC\t1\n");
+    CHECK(tasks.sync().take_result(sync_request, sync_output));
+    CHECK((sync_request.refresh_registries_after && sync_output == "SYNC\t1\n"));
 
-    assert(service.request_package_status([]() {
+    REQUIRE(service.request_package_status([]() {
                appstore::SummaryData status;
                status.package_status_only = true;
                status.package_status_valid = true;
@@ -68,24 +70,24 @@ int main()
     wait_for_worker(3);
     appstore_ui::PackageStatusRequest status_request;
     appstore::SummaryData status;
-    assert(service.take_package_status(status_request, status));
-    assert(status.package_status_only && status.package_status_valid && status.package_running);
+    CHECK(service.take_package_status(status_request, status));
+    CHECK((status.package_status_only && status.package_status_valid && status.package_running));
 
-    assert(service.start_plan("install", "app-id", appstore_ui::Screen::Detail) ==
+    REQUIRE(service.start_plan("install", "app-id", appstore_ui::Screen::Detail) ==
            appstore_ui::TaskStartResult::Started);
     wait_for_worker(4);
     appstore_ui::PlanRequest plan_request;
     appstore_ui::PlanResult plan_result;
-    assert(tasks.plan().take_result(plan_request, plan_result));
-    assert(plan_request.app_id == "app-id" && plan_result.rc == 0);
+    CHECK(tasks.plan().take_result(plan_request, plan_result));
+    CHECK((plan_request.app_id == "app-id" && plan_result.rc == 0));
 
-    assert(service.start_screenshots("app-id") == appstore_ui::TaskStartResult::Started);
+    REQUIRE(service.start_screenshots("app-id") == appstore_ui::TaskStartResult::Started);
     wait_for_worker(5);
     appstore_ui::ScreenshotRequest screenshot_request;
     appstore_ui::ScreenshotResult screenshot_result;
-    assert(service.take_screenshots(screenshot_request, screenshot_result));
-    assert(screenshot_request.app_id == "app-id" && screenshot_result.rc == 0);
-    assert(screenshot_result.output.find("/tmp/shot.png") != std::string::npos);
+    CHECK(service.take_screenshots(screenshot_request, screenshot_result));
+    CHECK((screenshot_request.app_id == "app-id" && screenshot_result.rc == 0));
+    CHECK(screenshot_result.output.find("/tmp/shot.png") != std::string::npos);
 
     std::cout << "appstore task service tests passed\n";
 }

@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "registry_controller.hpp"
 
-#include <cassert>
 #include <condition_variable>
-#include <iostream>
 #include <mutex>
 
 namespace appstore {
@@ -23,7 +24,7 @@ std::string backend_error_message(const std::string &output) { return output; }
 
 } // namespace appstore
 
-int main()
+TEST_CASE("registry controller: open, select region, refresh")
 {
     using namespace appstore_ui;
     AppStoreTaskCoordinator coordinator;
@@ -72,31 +73,29 @@ int main()
     };
 
     controller.open();
-    assert(session.screen == Screen::Registry && session.registry_loading);
+    CHECK((session.screen == Screen::Registry && session.registry_loading));
     wait_for(1);
-    assert(controller.poll_refresh());
-    assert(!session.registry_loading);
-    assert(session.registry.active_region() == "default" && saved == 1);
+    CHECK(controller.poll_refresh());
+    CHECK(!session.registry_loading);
+    CHECK((session.registry.active_region() == "default" && saved == 1));
 
     controller.select_region("CN", 100);
-    assert(session.registry.region_code() == "CN");
-    assert(session.registry.region_commit_pending());
-    assert(stops == 1);
-    assert(!controller.poll_region_debounce(2099, 2000));
-    assert(controller.poll_region_debounce(2100, 2000));
+    CHECK(session.registry.region_code() == "CN");
+    CHECK(session.registry.region_commit_pending());
+    CHECK(stops == 1);
+    CHECK(!controller.poll_region_debounce(2099, 2000));
+    CHECK(controller.poll_region_debounce(2100, 2000));
     wait_for(2);
-    assert(controller.poll_operation());
-    assert(session.registry.region_label() == "China");
-    assert(saved == 2 && summaries == 1 && syncs == 1 && backend_calls == 1);
-    assert(session.registry.registry_url() == appstore::SharedRegistryStore::kChinaRegistryUrl);
+    CHECK(controller.poll_operation());
+    CHECK(session.registry.region_label() == "China");
+    CHECK((saved == 2 && summaries == 1 && syncs == 1 && backend_calls == 1));
+    CHECK(session.registry.registry_url() == appstore::SharedRegistryStore::kChinaRegistryUrl);
 
     controller.request_refresh();
     wait_for(3);
-    assert(controller.poll_refresh());
-    assert(saved == 3);
+    CHECK(controller.poll_refresh());
+    CHECK(saved == 3);
     controller.select_region("auto", 2200);
-    assert(session.registry.active_region() == "default");
-    assert(!controller.poll_region_debounce(4199, 2000));
-
-    std::cout << "registry controller tests passed\n";
+    CHECK(session.registry.active_region() == "default");
+    CHECK(!controller.poll_region_debounce(4199, 2000));
 }

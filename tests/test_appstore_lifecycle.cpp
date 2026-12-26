@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "appstore_lifecycle.hpp"
 
-#include <cassert>
-#include <iostream>
 #include <string>
 
-int main()
+TEST_CASE("appstore_lifecycle")
 {
     using namespace appstore_ui;
     AppStoreSessionState session;
@@ -22,7 +23,7 @@ int main()
     int prepare_cancels = 0;
     AppStoreLifecycle lifecycle(
         session, job, exit,
-        {[&](int argc, char **) { assert(argc == 2); calls += 'C'; },
+        {[&](int argc, char **) { CHECK(argc == 2); calls += 'C'; },
          [&]() { calls += 'R'; }, [&]() { calls += 'S'; },
          [&]() { calls += 'I'; }, [&]() { calls += 'V'; },
          [&]() { calls += 'G'; }, [&]() { calls += 'T'; },
@@ -37,16 +38,16 @@ int main()
     char arg0[] = "app";
     char *argv[] = {arg0, nullptr};
     lifecycle.initialize(2, argv);
-    assert(calls == "RCSIVGV TQYV" || calls == "RCSIVGVTQYV");
+    CHECK((calls == "RCSIVGV TQYV" || calls == "RCSIVGVTQYV"));
     const std::string initialized_calls = calls;
     lifecycle.initialize(2, argv);
-    assert(calls == initialized_calls);
+    CHECK(calls == initialized_calls);
     lifecycle.deinitialize();
-    assert(calls.substr(calls.size() - 4) == "tOBX");
+    CHECK(calls.substr(calls.size() - 4) == "tOBX");
     lifecycle.deinitialize();
 
     exit.request();
-    assert(lifecycle.should_quit());
+    CHECK(lifecycle.should_quit());
 
     ExitController prepare_exit;
     prepare_exit.request();
@@ -58,8 +59,9 @@ int main()
         {{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
          []() { return false; }, []() { return true; },
          [&]() { ++prepare_cancels; return true; }, {}, [&]() { return now; }});
-    assert(!prepare_lifecycle.should_quit());
-    assert(prepare_cancels == 1 && prepare_exit.job_cancel_sent());
+    CHECK(!prepare_lifecycle.should_quit());
+    CHECK(prepare_cancels == 1);
+    CHECK(prepare_exit.job_cancel_sent());
 
     ExitController sudo_exit;
     sudo_exit.request();
@@ -71,9 +73,7 @@ int main()
         session, sudo_job, sudo_exit,
         {{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
          []() { return false; }, []() { return true; }, {}, {}, [&]() { return now; }});
-    assert(sudo_lifecycle.should_quit());
-    assert(!sudo_exit.job_cancel_sent());
-    assert(finish_calls == 0);
-
-    std::cout << "appstore lifecycle tests passed\n";
+    CHECK(sudo_lifecycle.should_quit());
+    CHECK(!sudo_exit.job_cancel_sent());
+    CHECK(finish_calls == 0);
 }
