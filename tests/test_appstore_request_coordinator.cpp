@@ -26,7 +26,11 @@ bool has_blocking_missing(const std::string &missing) { return !missing.empty();
 std::string missing_install_message(const std::string &) { return "Missing dependencies"; }
 bool can_install_app(const StoreApp &app) { return app.installable; }
 bool can_reinstall_app(const StoreApp &app) { return app.installable && app.installed; }
-bool can_upgrade_app(const StoreApp &app) { return app.installable && app.installed; }
+bool can_upgrade_app(const StoreApp &app)
+{
+    return app.installable && app.installed && !app.installed_version.empty() &&
+           app.version > app.installed_version;
+}
 std::string backend_error_message(const std::string &output) { return output; }
 
 } // namespace appstore

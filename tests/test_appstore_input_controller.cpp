@@ -40,7 +40,8 @@ bool can_install_app(const StoreApp &app) { return app.installable; }
 bool can_reinstall_app(const StoreApp &app) { return app.installable && app.installed; }
 bool can_upgrade_app(const StoreApp &app)
 {
-    return app.installable && app.installed && app.version != app.installed_version;
+    return app.installable && app.installed && !app.installed_version.empty() &&
+           app.version > app.installed_version;
 }
 std::string backend_error_message(const std::string &output) { return output; }
 std::string sync_status_message(const std::string &) { return "Catalog synced"; }
@@ -331,6 +332,59 @@ int main()
     assert(planned_action == "reinstall");
     detail.cancel_confirmation();
     assert(session.screen == Screen::Home);
+
+    session.screen = Screen::Detail;
+    session.status.value().clear();
+    const int plans_before_latest_detail = plans;
+    input.handle({KEY_7}, tick++);
+    assert(plans == plans_before_latest_detail);
+    assert(session.status.value() == "Already latest");
+    session.status.value().clear();
+    input.handle({KEY_U, 0, 'u'}, tick++);
+    assert(plans == plans_before_latest_detail);
+    assert(session.status.value() == "Already latest");
+    selected->installed_version = "1.0";
+    session.status.value().clear();
+    input.handle({KEY_U, 0, 'u'}, tick++);
+    assert(plans == plans_before_latest_detail + 1);
+    assert(planned_action == "upgrade" && planned_app == selected->id);
+    assert(session.screen == Screen::Detail);
+    detail.cancel_confirmation();
+    assert(session.screen == Screen::Detail);
+    selected->installed_version = selected->version;
+
+    selected->version = "1.0";
+    selected->installed_version = "2.0";
+    session.status.value().clear();
+    input.handle({KEY_7}, tick++);
+    assert(plans == plans_before_latest_detail + 1);
+    assert(session.status.value() == "Already latest");
+    selected->version = "2.0";
+
+    selected->installable = false;
+    session.status.value().clear();
+    const int plans_before_unapproved_detail = plans;
+    input.handle({KEY_7}, tick++);
+    assert(plans == plans_before_unapproved_detail);
+    assert(session.status.value() == "Only approved apps can install");
+    session.status.value().clear();
+    input.handle({KEY_U, 0, 'u'}, tick++);
+    assert(plans == plans_before_unapproved_detail);
+    assert(session.status.value() == "Only approved apps can install");
+    assert(session.confirmation.action().empty());
+    selected->installable = true;
+
+    selected->installed = false;
+    session.status.value().clear();
+    input.handle({KEY_7}, tick++);
+    assert(plans == plans_before_unapproved_detail);
+    assert(session.status.value() == "App is not installed");
+    session.status.value().clear();
+    input.handle({KEY_U, 0, 'u'}, tick++);
+    assert(plans == plans_before_unapproved_detail);
+    assert(session.status.value() == "App is not installed");
+
+    session.screen = Screen::Home;
     selected->installed = false;
     input.handle({KEY_7}, tick++);
     assert(planned_action == "install");

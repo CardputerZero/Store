@@ -27,10 +27,11 @@ StoreApp *CatalogController::ensure_selected()
 {
     StoreApp *app = session_.catalog.selected_app();
     if (app) return app;
-    if (session_.catalog.current_category_name() == "Installed" &&
+    const std::string &category = session_.catalog.current_category_name();
+    if ((category == "Installed" || category == "Updates") &&
         !session_.catalog.apps().empty()) return nullptr;
     if (!session_.catalog.apps().empty() &&
-        session_.catalog.current_category_name() != "Installed") {
+        category != "Installed" && category != "Updates") {
         session_.catalog.select_default_category();
         session_.catalog.rebuild_visible();
         session_.catalog.selected_index() = 0;
@@ -132,10 +133,18 @@ void CatalogController::apply_summary(const SummaryData &summary)
     auto &categories = session_.catalog.categories();
     categories.erase(std::remove(categories.begin(), categories.end(), "Recommended"), categories.end());
     categories.erase(std::remove(categories.begin(), categories.end(), "Installed"), categories.end());
+    categories.erase(std::remove(categories.begin(), categories.end(), "Updates"), categories.end());
     const auto &apps = session_.catalog.apps();
     if (std::any_of(apps.begin(), apps.end(), [](const StoreApp &app) { return app.installed; })) {
         const auto all = std::find(categories.begin(), categories.end(), "All");
         categories.insert(all == categories.end() ? categories.end() : all + 1, "Installed");
+    }
+    if (std::any_of(apps.begin(), apps.end(), [](const StoreApp &app) { return can_upgrade_app(app); })) {
+        const auto all = std::find(categories.begin(), categories.end(), "All");
+        const auto installed = std::find(categories.begin(), categories.end(), "Installed");
+        const auto after = installed != categories.end() ? installed + 1 :
+            (all == categories.end() ? categories.end() : all + 1);
+        categories.insert(after, "Updates");
     }
     if (!session_.catalog.default_category_applied()) {
         session_.catalog.select_default_category();
@@ -147,7 +156,15 @@ void CatalogController::apply_summary(const SummaryData &summary)
         session_.catalog.select_default_category();
     }
     session_.catalog.rebuild_visible();
-    select_visible_app_by_id(previous_id);
+    if (!select_visible_app_by_id(previous_id) && previous_category == "Updates" &&
+        !previous_id.empty() &&
+        std::any_of(apps.begin(), apps.end(), [&](const StoreApp &app) {
+            return app.id == previous_id;
+        })) {
+        session_.catalog.select_default_category();
+        session_.catalog.rebuild_visible();
+        select_visible_app_by_id(previous_id);
+    }
     if (summary.saw_meta) session_.package_running = summary.package_running;
     if (!summary.warning.empty()) {
         session_.status.value() = one_line(summary.warning, 54);

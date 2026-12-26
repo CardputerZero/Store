@@ -504,21 +504,27 @@ not supported. Existing saved custom sources are normalized to the selected
 built-in server, and the mode and effective server are persisted across restarts.
 
 On the home screen, use `Z/C` (left/right) to change category and `F/X` (up/down)
-to select an app. Categories include All, Installed, and the registry's app
-categories; there is no Recommended category. Installed filters catalog apps by
-their actual package installation state and refreshes after package operations.
-The Installed category is hidden when empty; removing its last app returns the
-selection to All. Long names bounce like the selected APPLaunch title: they
-pause for two seconds, scroll horizontally at 40 pixels per second to the end,
-pause again, and scroll back. Status-bar updates keep the current reading
-position, and labels never scroll vertically. In search results only the
-selected name scrolls; the others end with an ellipsis. The home screen keeps
-its original layout: the app icon on the left, name and metadata on the right,
-and plain-text number-key shortcuts along the bottom. Permission icons appear
-only on the app details page.
+to select an app. Categories include All, Installed, Updates, and the registry's
+app categories; there is no Recommended category. Installed filters catalog apps
+by their actual package installation state and refreshes after package
+operations. Updates filters catalog apps that are installed, approved, and
+installable and have a higher catalog version than the installed one, using
+Debian version ordering (leading and trailing spaces and tabs are ignored).
+Missing or invalid Debian versions never show as updates. Both Installed and
+Updates are hidden when empty; removing the last installed app or updating the last
+updatable app returns the selection to All. An app that leaves Updates while
+other updates remain also returns the selection to All, keeping that app
+selected when it is still in the catalog. Long names bounce like the selected
+APPLaunch title: they pause for two seconds, scroll horizontally at 40 pixels
+per second to the end, pause again, and scroll back. Status-bar updates keep
+the current reading position, and labels never scroll vertically. In search
+results only the selected name scrolls; the others end with an ellipsis. The
+home screen keeps its original layout: the app icon on the left, name and
+metadata on the right, and plain-text number-key shortcuts along the bottom.
+Permission icons appear only on the app details page.
 Press `4` for settings, `5` for share code, `6` for search, `7` for
-install/reinstall, and `8` or Enter for details. When an installed app has an
-available update, the list indicates it and shortcut `7` becomes **update**,
+install/reinstall, and `8` or Enter for details. When an installed app passes
+the Updates rule, the list indicates it and shortcut `7` becomes **update**,
 opening the upgrade confirmation directly without visiting details.
 AppStore syncs the registry
 automatically when it starts. The startup screen names the current step
@@ -550,10 +556,14 @@ follow the screenshots, then a matching PERMISSIONS caption and permission icons
 a key scrolls continuously. The system
 bar and bottom actions stay fixed, and status messages appear just above the
 actions at any scroll position. Descriptions wrap without a height limit or
-automatic scrolling. Apps without screenshots have no screenshot area. Detail actions are `4` back,
-`5` screens (the full-screen viewer), `6` install/reinstall, `7` update, and
-`8` remove, shown when applicable. After a successful removal the Store returns
-to the home list.
+automatic scrolling. Apps without screenshots have no screenshot area. Detail
+actions are `4` back, `5` screens (the full-screen viewer), `6`
+install/reinstall, `7` update (also `u`), and `8` remove, shown when applicable.
+The update action checks the same newer-version rule as the list: a missing app
+reports `App is not installed`; an installed app that is unapproved or
+non-installable reports `Only approved apps can install`; an installed,
+approved, and installable app with no newer version reports `Already latest`.
+After a successful removal the Store returns to the home list.
 The existing full-screen screenshot viewer remains accessible through `5`, where
 `Z/C` cycles images. On the details page itself those keys page through the
 content.
