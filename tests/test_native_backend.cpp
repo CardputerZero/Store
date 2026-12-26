@@ -451,11 +451,43 @@ static void region_detection_cases() {
     text(root/"cache/network.log","");
     CHECK(call({"--sync"}).rc==0);
     CHECK(catalog_requests()==std::vector<std::string>{oss});
-    // Other UTC+08:00 zones are not China and keep using GitHub, as does the
-    // fixed Etc/GMT-8 zone written by the OOBE for the UTC+08:00 offset.
+    // Other UTC+08:00 zones are not China and keep using GitHub when given as a
+    // TZ value; file-based OOBE cases are covered below.
     for (const char *zone : {"Asia/Singapore","Australia/Perth","Etc/GMT-8","Asia/Tokyo","UTC"})
         expect_source(zone,github);
     CHECK(has(call({"--regions"}),"REGION\tauto\tAuto\t"+github+"\tdefault"));
+    auto expect_files=[&](const std::string &timezone, const std::string &target, const std::string &expected) {
+        text(root/"etc/timezone", timezone);
+        fs::remove(root/"etc/localtime");
+        if (!target.empty()) fs::create_symlink(target, root/"etc/localtime");
+        unsetenv("TZ");
+        text(root/"cache/network.log","");
+        CHECK(call({"--sync"}).rc==0);
+        CHECK(catalog_requests()==std::vector<std::string>{expected});
+    };
+    setenv("M5APPSTORE_ETC_DIR", (root/"etc").c_str(), 1);
+    CHECK(call({"--set-region","auto"}).rc==0);
+    expect_files("Asia/Shanghai\n", "../usr/share/zoneinfo/Etc/GMT-8", oss);
+    expect_files("Asia/Shanghai\n", "../usr/share/zoneinfo/Etc/GMT-1", github);
+    expect_files("Asia/Shanghai\n", "../usr/share/zoneinfo/Europe/Berlin", github);
+    expect_files("Asia/Shanghai\n", "../usr/share/zoneinfo/Asia/Shanghai", oss);
+    expect_files("Asia/Tokyo\n", "../usr/share/zoneinfo/Asia/Shanghai", oss);
+    fs::create_directories(root/"usr/share/zoneinfo/Asia/Shanghai");
+    fs::create_directories(root/"alternatives");
+    fs::create_symlink("../usr/share/zoneinfo/Asia/Shanghai", root/"alternatives/localtime");
+    expect_files("Asia/Tokyo\n", "../alternatives/localtime", oss);
+    expect_files("Asia/Hong_Kong\n", "../usr/share/zoneinfo/Etc/GMT-8", oss);
+    expect_files("Asia/Tokyo\n", "../usr/share/zoneinfo/Etc/GMT-8", github);
+    expect_files("", "../usr/share/zoneinfo/Etc/GMT-8", github);
+    expect_files("Asia/Shanghai\n", "../usr/share/zoneinfo/LaunchWizard/UTC+0530", github);
+    expect_files("Asia/Shanghai\n", "", oss);
+    expect_files("Asia/Tokyo\n", "", github);
+    expect_files("", "", github);
+    fs::remove(root/"etc/timezone");
+    text(root/"cache/network.log","");
+    CHECK(call({"--sync"}).rc==0);
+    CHECK(catalog_requests()==std::vector<std::string>{github});
+    unsetenv("M5APPSTORE_ETC_DIR");
     // Explicit regions stay pinned regardless of the local timezone.
     setenv("TZ","Asia/Shanghai",1);
     CHECK(call({"--set-region","default"}).rc==0);

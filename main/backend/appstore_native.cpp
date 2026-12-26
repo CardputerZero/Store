@@ -86,6 +86,7 @@ fs::path expand_home(std::string value)
 fs::path state_dir() { return expand_home(env_or("M5APPSTORE_STATE_DIR", "~/.local/share/cardputerzero-appstore")); }
 fs::path cache_dir() { return expand_home(env_or("M5APPSTORE_CACHE_DIR", "~/.cache/cardputerzero-appstore")); }
 fs::path app_root() { return expand_home(env_or("M5APPSTORE_APP_ROOT", "/usr/share/APPLaunch")); }
+fs::path etc_dir() { return expand_home(env_or("M5APPSTORE_ETC_DIR", "/etc")); }
 fs::path config_path() { return state_dir() / "registries.json"; }
 fs::path installed_path() { return state_dir() / "installed.json"; }
 fs::path pending_path() { return state_dir() / "pending-package.json"; }
@@ -443,10 +444,11 @@ json builtin_registry(const std::string &region)
             {"enabled", true}, {"builtin", true}, {"region", cn ? "CN" : "default"}};
 }
 
-// Auto follows the system timezone name.  Only Chinese IANA zones select the
-// CN mirror; other UTC+08:00 zones (Asia/Singapore, Australia/Perth, ...) keep
-// using GitHub.  The name comes from TZ, /etc/timezone, or /etc/localtime, so no
-// network lookup and no external IP disclosure are needed.
+// Auto selects the CN mirror for Chinese timezone names. The setup wizard
+// writes fixed-offset zones such as Etc/GMT-8 to /etc/localtime and leaves the
+// factory /etc/timezone in place, so Etc/GMT-8 uses the CN mirror when
+// /etc/timezone names a Chinese zone. The name comes from TZ, /etc/localtime,
+// or /etc/timezone, so no network lookup and no external IP disclosure are needed.
 std::string trimmed_copy(std::string value)
 {
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.pop_back();
@@ -459,6 +461,40 @@ std::string timezone_from_zoneinfo_path(const std::string &value)
     const std::string marker = "zoneinfo/";
     const size_t position = value.find(marker);
     return position == std::string::npos ? "" : value.substr(position + marker.size());
+}
+
+std::string read_timezone_file()
+{
+    std::ifstream timezone_file(etc_dir() / "timezone");
+    std::string value;
+    if (std::getline(timezone_file, value)) return trimmed_copy(value);
+    return "";
+}
+
+std::string localtime_zone_name()
+{
+    std::error_code error;
+    const fs::path localtime_path = etc_dir() / "localtime";
+    const fs::path symlink = fs::read_symlink(localtime_path, error);
+    if (!error) {
+        const std::string zone = timezone_from_zoneinfo_path(symlink.lexically_normal().string());
+        if (!zone.empty()) return zone;
+    }
+    error.clear();
+    const fs::path canonical = fs::canonical(localtime_path, error);
+    if (!error) {
+        const std::string zone = timezone_from_zoneinfo_path(canonical.string());
+        if (!zone.empty()) return zone;
+    }
+    return "";
+}
+
+bool is_china_zone(const std::string &zone)
+{
+    static const std::set<std::string> china_zones = {
+        "Asia/Shanghai", "Asia/Chongqing", "Asia/Harbin",
+        "Asia/Urumqi", "Asia/Kashgar", "Asia/Hong_Kong", "Asia/Macau", "PRC"};
+    return china_zones.count(zone) != 0;
 }
 
 std::string local_timezone_name()
@@ -474,33 +510,23 @@ std::string local_timezone_name()
             return value;
         }
     }
-    std::ifstream timezone_file("/etc/timezone");
-    std::string value;
-    if (std::getline(timezone_file, value)) {
-        value = trimmed_copy(value);
-        if (!value.empty()) return value;
+    const std::string localtime = localtime_zone_name();
+    if (!localtime.empty()) {
+        if (is_china_zone(localtime)) return localtime;
+        // The setup wizard writes fixed-offset zones such as Etc/GMT-8 to
+        // /etc/localtime and leaves the factory /etc/timezone in place.
+        if (localtime == "Etc/GMT-8") {
+            const std::string timezone = read_timezone_file();
+            if (is_china_zone(timezone)) return timezone;
+        }
+        return localtime;
     }
-    std::error_code error;
-    const fs::path symlink = fs::read_symlink("/etc/localtime", error);
-    if (!error) {
-        const std::string zone = timezone_from_zoneinfo_path(symlink.lexically_normal().string());
-        if (!zone.empty()) return zone;
-    }
-    error.clear();
-    const fs::path canonical = fs::canonical("/etc/localtime", error);
-    if (!error) {
-        const std::string zone = timezone_from_zoneinfo_path(canonical.string());
-        if (!zone.empty()) return zone;
-    }
-    return "";
+    return read_timezone_file();
 }
 
 bool timezone_is_china()
 {
-    static const std::set<std::string> china_zones = {
-        "Asia/Shanghai", "Asia/Chongqing", "Asia/Harbin",
-        "Asia/Urumqi", "Asia/Kashgar", "Asia/Hong_Kong", "Asia/Macau", "PRC"};
-    return china_zones.count(local_timezone_name()) != 0;
+    return is_china_zone(local_timezone_name());
 }
 
 std::string auto_region_preference()
