@@ -102,6 +102,18 @@ int main()
     expect_no_upgrade(" 1.0 ", "1.0");
     expect_upgrade(" 2.0 ", "1.0");
     expect_no_upgrade("2.0", " 2.0 ");
+    expect_upgrade("\t2.0\t", "1.0");
+    expect_no_upgrade(" \t2.0\t ", "2.0");
+    expect_no_upgrade("\n2.0", "1.0");
+    expect_no_upgrade("2.0\n", "1.0");
+    expect_no_upgrade("\r2.0", "1.0");
+    expect_no_upgrade("2.0\r", "1.0");
+    expect_no_upgrade("\v2.0", "1.0");
+    expect_no_upgrade("2.0\f", "1.0");
+    expect_upgrade("1:1.0:2.0", "1:1.0:2");
+    expect_no_upgrade("1:1.0:2", "1:1.0:2.0");
+    expect_no_upgrade("1:1.0-2:3", "1:1.0-2");
+    expect_no_upgrade("1:1.0-2", "1:1.0-2:3");
 
     expect_upgrade("0.3.0+m5stack1", "0.3.0");
     expect_no_upgrade("0.3.0", "0.3.0+m5stack1");
