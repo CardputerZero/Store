@@ -544,7 +544,8 @@ The detail page shows the app name, color-coded version, maintainer, size,
 and update fields, the install state, and the complete description. Screenshots
 follow the description in vertical rows, one image per row at nearly full screen
 width (300 pixels), with aspect ratio preserved. Package and category information
-follow the screenshots, then a matching PERMISSIONS caption and permission icons.
+follow the screenshots, then a matching DEVELOPER-DECLARED caption and permission
+icons, with a Not enforced by the system note below.
 `F/X` scrolls the whole content area with a short glide, 24 pixels per press;
 `Z/C` and `K/L` page up and down, and `N/M` jump to the start and end. Holding
 a key scrolls continuously. The system
