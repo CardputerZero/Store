@@ -361,32 +361,32 @@ TEST_CASE("appstore input controller")
     selected->installed_version = "2.0";
     session.status.value().clear();
     input.handle({KEY_7}, tick++);
-    assert(plans == plans_before_latest_detail + 1);
-    assert(session.status.value() == "Already latest");
+    CHECK(plans == plans_before_latest_detail + 1);
+    CHECK(session.status.value() == "Already latest");
     selected->version = "2.0";
 
     selected->installable = false;
     session.status.value().clear();
     const int plans_before_unapproved_detail = plans;
     input.handle({KEY_7}, tick++);
-    assert(plans == plans_before_unapproved_detail);
-    assert(session.status.value() == "Only approved apps can install");
+    CHECK(plans == plans_before_unapproved_detail);
+    CHECK(session.status.value() == "Only approved apps can install");
     session.status.value().clear();
     input.handle({KEY_U, 0, 'u'}, tick++);
-    assert(plans == plans_before_unapproved_detail);
-    assert(session.status.value() == "Only approved apps can install");
-    assert(session.confirmation.action().empty());
+    CHECK(plans == plans_before_unapproved_detail);
+    CHECK(session.status.value() == "Only approved apps can install");
+    CHECK(session.confirmation.action().empty());
     selected->installable = true;
 
     selected->installed = false;
     session.status.value().clear();
     input.handle({KEY_7}, tick++);
-    assert(plans == plans_before_unapproved_detail);
-    assert(session.status.value() == "App is not installed");
+    CHECK(plans == plans_before_unapproved_detail);
+    CHECK(session.status.value() == "App is not installed");
     session.status.value().clear();
     input.handle({KEY_U, 0, 'u'}, tick++);
-    assert(plans == plans_before_unapproved_detail);
-    assert(session.status.value() == "App is not installed");
+    CHECK(plans == plans_before_unapproved_detail);
+    CHECK(session.status.value() == "App is not installed");
 
     session.screen = Screen::Home;
     selected->installed = false;

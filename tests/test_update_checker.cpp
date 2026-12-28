@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "appstore_backend_bridge.hpp"
 #include "appstore_client.hpp"
 
-#include <cassert>
 #include <functional>
-#include <iostream>
 #include <list>
 #include <string>
 
@@ -50,17 +51,17 @@ appstore::StoreApp make_app(const std::string &version, const std::string &insta
 
 void expect_upgrade(const std::string &version, const std::string &installed_version)
 {
-    assert(appstore::can_upgrade_app(make_app(version, installed_version)));
+    CHECK(appstore::can_upgrade_app(make_app(version, installed_version)));
 }
 
 void expect_no_upgrade(const std::string &version, const std::string &installed_version)
 {
-    assert(!appstore::can_upgrade_app(make_app(version, installed_version)));
+    CHECK(!appstore::can_upgrade_app(make_app(version, installed_version)));
 }
 
 }  // namespace
 
-int main()
+TEST_CASE("update checker")
 {
     using namespace appstore;
 
@@ -150,17 +151,17 @@ int main()
 
     StoreApp app = make_app("2.0", "1.0");
     app.installed = false;
-    assert(!can_upgrade_app(app));
+    CHECK(!can_upgrade_app(app));
     app = make_app("2.0", "1.0");
     app.installable = false;
-    assert(!can_upgrade_app(app));
+    CHECK(!can_upgrade_app(app));
     app = make_app("2.0", "1.0");
     app.review_status = "pending";
-    assert(!can_upgrade_app(app));
+    CHECK(!can_upgrade_app(app));
     app = make_app("2.0", "1.0");
     app.installable = false;
     app.review_status = "approved";
-    assert(!can_upgrade_app(app));
+    CHECK(!can_upgrade_app(app));
 
     g_backend_output =
         "META\t1\t2 apps/1 registries\t80 MB\t/usr/share/APPLaunch\n"
@@ -170,21 +171,19 @@ int main()
         "APP\t11111111-1111-1111-1111-111111111111\tOlder Catalog\t1.0\tTools\t1\t1\t12 MB\tDescription one\tAuthor\tsource\t\t\tODD1\tCN\t2026-12-01T00:00:00Z\tapproved\t1\t2.0\tTools\x1f" "Extra\tdemo-one\t2\t5\n"
         "APP\t22222222-2222-2222-2222-222222222222\tEpoch Catalog\t1:0.0.5~beta1\tTools\t1\t1\t12 MB\tDescription two\tAuthor\tsource\t\t\tODD2\tCN\t2026-12-01T00:00:00Z\tapproved\t1\t0.0.5~beta1\tTools\tdemo-two\t0\t0\n";
     const SummaryData data = load_summary(SortRule::Default);
-    assert(data.saw_meta && data.apps.size() == 2);
+    CHECK((data.saw_meta && data.apps.size() == 2));
     const StoreApp *older = nullptr;
     const StoreApp *epoch = nullptr;
     for (const auto &entry : data.apps) {
         if (entry.id == "11111111-1111-1111-1111-111111111111") older = &entry;
         if (entry.id == "22222222-2222-2222-2222-222222222222") epoch = &entry;
     }
-    assert(older && epoch);
-    assert(older->installed && older->installable && older->review_status == "approved");
-    assert(older->version == "1.0" && older->installed_version == "2.0");
-    assert(older->package == "demo-one" && older->permissions == 5);
-    assert(!can_upgrade_app(*older));
-    assert(epoch->version == "1:0.0.5~beta1" && epoch->installed_version == "0.0.5~beta1");
-    assert(can_upgrade_app(*epoch));
-
-    std::cout << "update checker tests passed\n";
-    return 0;
+    REQUIRE(older != nullptr);
+    REQUIRE(epoch != nullptr);
+    CHECK((older->installed && older->installable && older->review_status == "approved"));
+    CHECK((older->version == "1.0" && older->installed_version == "2.0"));
+    CHECK((older->package == "demo-one" && older->permissions == 5));
+    CHECK(!can_upgrade_app(*older));
+    CHECK((epoch->version == "1:0.0.5~beta1" && epoch->installed_version == "0.0.5~beta1"));
+    CHECK(can_upgrade_app(*epoch));
 }
