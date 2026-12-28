@@ -87,6 +87,11 @@ std::string friendly_updated_at(std::string value)
     return value;
 }
 
+std::string install_count_text(const StoreApp &app)
+{
+    return app.install_count < 0 ? "-" : std::to_string(app.install_count);
+}
+
 std::string single_line(std::string value)
 {
     for (char &ch : value) {
@@ -113,7 +118,7 @@ CatalogDisplayViewModel AppStoreViewModelFactory::catalog(
     model.show_empty = session_.catalog.visible().empty();
     model.show_status = session_.status.visible(now, status_visible_ms);
     model.status = session_.status.value();
-    model.total_count = static_cast<int>(session_.catalog.apps().size());
+    model.sort_rule = session_.catalog.sort_rule();
     model.empty_message = session_.catalog.current_category_name() == "Installed"
         ? "No installed apps" : "No apps";
     if (const auto *app = session_.catalog.selected_app()) {
@@ -123,6 +128,7 @@ CatalogDisplayViewModel AppStoreViewModelFactory::catalog(
         model.author = single_line(app->author.empty() ? "-" : app->author);
         model.size = human_size(app->size);
         model.updated = app->updated_at.empty() ? "-" : app->updated_at.substr(0, 10);
+        model.installs = install_count_text(*app) + (app->install_count == 1 ? " Install" : " Installs");
     }
     return model;
 }
@@ -139,8 +145,7 @@ AppDetailViewModel AppStoreViewModelFactory::detail(StoreApp *selected, uint32_t
     model.version = single_line(selected->version.empty() ? "-" : selected->version);
     model.author = single_line(selected->author.empty() ? "-" : selected->author);
     model.state = selected->installed ? "Installed" : "Not installed";
-    if (selected->installed && !selected->installed_version.empty())
-        model.state += " " + one_line(selected->installed_version, 10);
+    model.installs = install_count_text(*selected);
     model.updated = friendly_updated_at(selected->updated_at);
     model.installable = can_install_app(*selected);
     model.job_running = package_job_.running;

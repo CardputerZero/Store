@@ -84,6 +84,8 @@ constexpr uint32_t kVersionColor = 0x7EE787;
 constexpr uint32_t kMaintainerColor = 0xFFA657;
 constexpr uint32_t kSizeColor = 0x79C0FF;
 constexpr uint32_t kDateColor = 0xD2A8FF;
+constexpr uint32_t kInstallsColor = 0xFF71BE;
+constexpr int kDetailFieldHeight = 30;
 
 void field_chip(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color)
 {
@@ -115,12 +117,12 @@ void detail_field(lv_obj_t *parent, const char *caption, const std::string &valu
                   int x, int y, int w, uint32_t color, HorizontalMarquee *marquee = nullptr,
                   const std::string &key = {})
 {
-    constexpr int height = 31, pad = 7;
-    field_chip(parent, x, y, w, height, color);
-    lv_obj_t *title = label(parent, caption, x + pad, y + 2, w - 2 * pad, 12,
+    constexpr int pad = 7;
+    field_chip(parent, x, y, w, kDetailFieldHeight, color);
+    lv_obj_t *title = label(parent, caption, x + pad, y + 1, w - 2 * pad, 12,
                             &lv_font_montserrat_10, color);
     lv_obj_set_style_text_opa(title, LV_OPA_70, 0);
-    field_value(parent, value, x + pad, y + 13, w - 2 * pad, color, marquee, key);
+    field_value(parent, value, x + pad, y + 12, w - 2 * pad, color, marquee, key);
 }
 
 int detail_info_row(lv_obj_t *parent, const char *caption, const std::string &value, int y)
@@ -323,6 +325,29 @@ int text_width(const std::string &text, const lv_font_t *font)
     lv_point_t size = {};
     lv_text_get_size(&size, text.c_str(), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     return size.x;
+}
+
+void catalog_sort_header(lv_obj_t *root, const CatalogDisplayViewModel &model)
+{
+    constexpr int middle = catalog_header::kCenterY;
+    constexpr int key_x = 136, key_width = 28, key_height = 16;
+    constexpr int sort_x = key_x + key_width + 4, right = 317;
+    const lv_font_t *font = store_font("", 11);
+    box(root, key_x, middle - key_height / 2, key_width, key_height, kPageBackground, 0xCF5B36, 1, 3);
+    // Centre the ink of TAB. The T overhangs its left bearing by one pixel.
+    center_label(root, "TAB", key_x + 1, middle - glyph_middle(font, 'T'), key_width,
+                 font->line_height, font, 0xFF784D);
+
+    const std::string sort = "Sort: " + appstore::sort_rule_label(model.sort_rule);
+    const std::string position = std::to_string(model.show_empty ? 0 : model.selected_index + 1) +
+                                 "/" + std::to_string(model.app_count);
+    const int y = middle - glyph_middle(font, 'S');
+    const int position_width = text_width(position, font) + 1;
+    label(root, sort, sort_x, y, right - sort_x - position_width - 1, font->line_height,
+          font, 0xFFFFFF, LV_LABEL_LONG_DOT);
+    lv_obj_t *counter = label(root, position, right - position_width, y, position_width,
+                              font->line_height, font, 0xFFFFFF);
+    lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
 }
 
 // A key name in a small keycap, then what the key does, centered on center_x.
@@ -606,14 +631,7 @@ void CatalogDisplayPage::render(const PageRenderContext &context,
     box(root, 0, 20, 320, 150, 0x081010, 0x081010, 0);
     draw_category();
     draw_icon();
-    const lv_font_t *header_font = store_font("", 12);
-    const int header_y = catalog_header::kCenterY - glyph_middle(header_font, 'H');
-    label(root, "In category: " + std::to_string(model.show_empty ? 0 : model.selected_index + 1) +
-          "/" + std::to_string(model.app_count), 138, header_y, 116, header_font->line_height,
-          header_font, 0xFFFFFF, LV_LABEL_LONG_DOT);
-    label(root, std::to_string(model.total_count), catalog_header::kCountX,
-          header_y, 318 - catalog_header::kCountX, header_font->line_height,
-          header_font, 0xFFFFFF, LV_LABEL_LONG_DOT);
+    catalog_sort_header(root, model);
     if (model.show_empty) {
         label(root, model.empty_message, 137, 76, 178, 40,
               store_font(model.empty_message, 14), 0xFFFFFF, LV_LABEL_LONG_WRAP);
@@ -628,9 +646,14 @@ void CatalogDisplayPage::render(const PageRenderContext &context,
               store_font(model.size, 14), kSizeColor, LV_LABEL_LONG_DOT);
         label(root, model.updated, 207, 105, 110, 20,
               store_font(model.updated, 14), kDateColor, LV_LABEL_LONG_DOT);
-        if (model.update_available)
-            label(root, "UPDATE AVAILABLE", 137, 126, 178, 11,
-                  &lv_font_montserrat_10, 0xF0B429);
+        label(root, model.installs, 137, 124, model.update_available ? 112 : 178, 14,
+              store_font("", 12), kInstallsColor, LV_LABEL_LONG_DOT);
+        if (model.update_available) {
+            const lv_font_t *font = store_font("UPDATE", 10);
+            box(root, 256, 124, 57, 15, 0x34270D, 0xB0892A, 1, 4);
+            center_label(root, "UPDATE", 256, 131 - glyph_middle(font, 'U'), 57,
+                         font->line_height, font, 0xF0B429);
+        }
     }
     if (model.show_status) scrolling_status_label(root, model.status, 110, 138, 205, 12);
     draw_shortcuts();
@@ -745,27 +768,22 @@ void AppDetailPage::render(const PageRenderContext &context, const AppDetailView
 
     const appstore::StoreApp &app = model.app;
     const lv_font_t *title_font = store_font(app.name, 20, true);
-    marquee_label(document, app.name, 10, 4, 300, title_font->line_height, title_font,
+    marquee_label(document, app.name, 10, 1, 300, title_font->line_height, title_font,
                   0xFFFFFF, title_marquee_, app.id + app.name);
-    int y = 8 + title_font->line_height;
+    // Keep all six fields above the bottom fade in the initial 129 px viewport.
+    constexpr int row_step = kDetailFieldHeight + 3;
+    constexpr int bottom_fade_height = 6;
+    int y = 27;
     detail_field(document, "VERSION", model.version, 10, y, 146, kVersionColor);
     detail_field(document, "MAINTAINER", model.author, 164, y, 146, kMaintainerColor,
                  &author_marquee_, app.id + model.author);
-    y += 34;
+    y += row_step;
     detail_field(document, "SIZE", app.size, 10, y, 146, kSizeColor);
     detail_field(document, "UPDATED", model.updated, 164, y, 146, kDateColor);
-    y += 36;
-
-    const uint32_t state_color = !app.installed ? 0x6E7681 :
-        (appstore::can_upgrade_app(app) ? 0xF0B429 : 0x52D05D);
-    const lv_font_t *state_font = store_font(model.state, 14);
-    // Centre the dot on the state label's capitals instead of its line box.
-    constexpr int state_dot = 8;
-    box(document, 11, y + glyph_middle(state_font, 'I') - state_dot / 2,
-        state_dot, state_dot, state_color, state_color, 0, state_dot / 2);
-    label(document, model.state, 25, y, 285, 17, state_font,
-          app.installed ? 0xE6EDF3 : 0xB1BAC4, LV_LABEL_LONG_DOT);
-    y += 23;
+    y += row_step;
+    detail_field(document, "INSTALLS", model.installs, 10, y, 146, kInstallsColor);
+    detail_field(document, "STATUS", model.state, 164, y, 146, app.installed ? 0x56E1C4 : 0xB1BAC4);
+    y += kDetailFieldHeight + bottom_fade_height;
     box(document, 10, y, 300, 1, 0x1E2A30, 0x1E2A30, 0);
     y += 7;
     lv_obj_t *description = label(document, model.description, 10, y, 300, LV_SIZE_CONTENT,
@@ -816,7 +834,8 @@ void AppDetailPage::render(const PageRenderContext &context, const AppDetailView
     glide_page(document, media, now);
 
     top_fade_ = edge_fade(root, viewport_y, 10, background, false);
-    bottom_fade_ = edge_fade(root, viewport_y + viewport_height - 12, 12, background, true);
+    bottom_fade_ = edge_fade(root, viewport_y + viewport_height - bottom_fade_height,
+                             bottom_fade_height, background, true);
     show_page_edges(media);
     if (model.show_status) {
         // Fixed above the actions so feedback is visible at any scroll position.

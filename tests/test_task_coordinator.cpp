@@ -13,7 +13,7 @@ TEST_CASE("task coordinator cancels catalog work and keeps registry operations a
 {
     appstore_ui::AppStoreTaskCoordinator tasks;
     auto sync = tasks.sync().start({true});
-    auto summary = tasks.summary().start({appstore::SortRule::New});
+    auto summary = tasks.summary().start({appstore::SortRule::Published});
     auto registries = tasks.registry_refresh().start({"fallback"});
     CHECK((sync && summary && registries));
     CHECK(tasks.sync().running());

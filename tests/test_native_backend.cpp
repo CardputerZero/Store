@@ -162,9 +162,38 @@ static void registry_cases() {
     CHECK(has(sum,"\tapproved\t1\t")); CHECK(has(sum,"\tpending\t0\t"));
     CHECK(has(sum,"\tTester\thttps://example.invalid/source\t"));
     CHECK(has(sum,"Localized summary\\nFull detailed description"));
-    // Screenshot count, then the permissions bit set: network (1) and camera (4).
-    CHECK(has(sum,"\tdemo-package\t0\t5"));
+    // Older catalogs still emit screenshot count and permissions at the same offsets.
+    CHECK(has(sum, "\tdemo-package\t0\t5\t\t\n"));
     const json original_registry = load(root/"registry.json");
+    json with_stats = original_registry;
+    auto &first = with_stats["apps"][0];
+    first["updated_at"] = "2026-12-16T15:26:48+00:00";
+    first["published_at"] = "2026-11-27T07:44:01+00:00";
+    first["install_count"] = 4294967300ULL;
+    auto &second = with_stats["apps"][1];
+    second["updated_at"] = "";
+    second["published_at"] = "2026-12-23T07:05:53+00:00";
+    second["install_count"] = 0;
+    save(root/"registry.json", with_stats);
+    REQUIRE(call({"--sync"}).rc == 0);
+    const Result stats = call({"--summary"});
+    REQUIRE(stats.rc == 0);
+    CHECK(has(stats, "\t2026-12-16T15:26:48+00:00\tapproved\t"));
+    CHECK(has(stats, "\tdemo-package\t0\t5\t2026-11-27T07:44:01+00:00\t4294967300\n"));
+    CHECK(has(stats, "\t2026-12-23T07:05:53+00:00\tpending\t"));
+    CHECK(has(stats, "\tdemo-package\t0\t1\t2026-12-23T07:05:53+00:00\t0\n"));
+
+    first["published_at"] = nullptr;
+    first["install_count"] = -1;
+    second["published_at"] = false;
+    second["install_count"] = 1.5;
+    save(root/"registry.json", with_stats);
+    REQUIRE(call({"--sync"}).rc == 0);
+    const Result invalid_stats = call({"--summary"});
+    REQUIRE(invalid_stats.rc == 0);
+    CHECK(has(invalid_stats, "\tdemo-package\t0\t5\t\t\n"));
+    CHECK(has(invalid_stats, "\tdemo-package\t0\t1\t\t\n"));
+
     json legacy_categories = original_registry;
     legacy_categories["apps"][0]["categories"].push_back("Recommended");
     save(root/"registry.json", legacy_categories);

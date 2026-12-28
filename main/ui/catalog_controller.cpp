@@ -103,14 +103,14 @@ void CatalogController::cycle_sort_rule()
 {
     StoreApp *app = session_.catalog.selected_app();
     const std::string selected_id = app ? app->id : "";
-    switch (session_.catalog.sort_rule()) {
-        case SortRule::Default: session_.catalog.sort_rule() = SortRule::New; break;
-        case SortRule::New: session_.catalog.sort_rule() = SortRule::Old; break;
-        case SortRule::Old: session_.catalog.sort_rule() = SortRule::AtoZ; break;
-        case SortRule::AtoZ: session_.catalog.sort_rule() = SortRule::ZtoA; break;
-        case SortRule::ZtoA: session_.catalog.sort_rule() = SortRule::Default; break;
+    auto &rule = session_.catalog.sort_rule();
+    switch (rule) {
+        case SortRule::Updated: rule = SortRule::Published; break;
+        case SortRule::Published: rule = SortRule::Name; break;
+        case SortRule::Name: rule = SortRule::Installs; break;
+        case SortRule::Installs: rule = SortRule::Updated; break;
     }
-    sort_apps(session_.catalog.apps(), session_.catalog.sort_rule());
+    sort_apps(session_.catalog.apps(), rule);
     session_.catalog.rebuild_visible();
     if (!select_visible_app_by_id(selected_id)) session_.catalog.selected_index() = 0;
     session_.status.value().clear();

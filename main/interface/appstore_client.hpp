@@ -42,6 +42,9 @@ struct StoreApp {
     // Bit set from the registry permissions object. Zero when the registry
     // does not declare permissions, so older summaries stay readable.
     uint32_t permissions = 0;
+    std::string published_at;
+    // Older registries do not report a count. Zero is a valid reported value.
+    int64_t install_count = -1;
 };
 
 // Order matches the app detail permission icon row.
@@ -110,11 +113,10 @@ struct SyncStatus {
 };
 
 enum class SortRule {
-    Default,
-    New,
-    Old,
-    AtoZ,
-    ZtoA,
+    Updated,
+    Published,
+    Name,
+    Installs,
 };
 
 std::string one_line(std::string value, size_t max_len);

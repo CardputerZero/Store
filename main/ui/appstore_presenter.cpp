@@ -146,14 +146,6 @@ void AppStorePresenter::draw_category_selector(lv_obj_t *root)
                   86, font->line_height, font, 0xFFFFFF,
                   category_marquee_, category, LV_TEXT_ALIGN_CENTER);
     draw_chevron("store_arrow_right.png", ">", 116);
-    if (!draw_store_icon(root, images_, catalog_header::kCountIconX,
-                         catalog_header::kCenterY - catalog_header::kCountIconSize / 2,
-                         catalog_header::kCountIconSize)) {
-        const lv_font_t *icon_font = &lv_font_montserrat_14;
-        label(root, LV_SYMBOL_LIST, catalog_header::kCountIconX,
-              catalog_header::kCenterY - icon_font->line_height / 2,
-              catalog_header::kCountIconSize, icon_font->line_height, icon_font, 0xFFFFFF);
-    }
 }
 
 void AppStorePresenter::draw_home_icon_panel(lv_obj_t *root,

@@ -508,7 +508,17 @@ to select an app. Categories include All, Installed, and the registry's app
 categories; there is no Recommended category. Installed filters catalog apps by
 their actual package installation state and refreshes after package operations.
 The Installed category is hidden when empty; removing its last app returns the
-selection to All. Long names bounce like the selected APPLaunch title: they
+selection to All.
+
+The home screen starts with **Updated** (most recent first, using the publication
+date if no update date is available). Press `Tab` to cycle through **Published**
+(newest release first), **Name** (A–Z), **Installs** (highest count first) and
+back to **Updated**. The selected app stays in focus and its position is relative
+to the current category. The pink count comes from the registry's `install_count`.
+Apps with no reported count show `-` and sort after apps with known counts,
+including zero. Ties are ordered by name and then app ID.
+
+Long names bounce like the selected APPLaunch title: they
 pause for two seconds, scroll horizontally at 40 pixels per second to the end,
 pause again, and scroll back. Status-bar updates keep the current reading
 position, and labels never scroll vertically. In search results only the
@@ -540,9 +550,10 @@ search fields is silent. A held key repeats no faster than the screen redraws,
 and its sound keeps playing while the redraw waits, so the view keeps up and
 stops when the key is released.
 
-The detail page shows the app name, color-coded version, maintainer, size,
-and update fields, the install state, and the complete description. Screenshots
-follow the description in vertical rows, one image per row at nearly full screen
+The detail page shows the app name and three rows of paired fields. Version and
+maintainer appear first, followed by size and update time, then the registry
+install count and the local installation status. The full description follows
+the fields. Screenshots appear in vertical rows, one image per row at nearly full screen
 width (300 pixels), with aspect ratio preserved. Package and category information
 follow the screenshots, then a matching PERMISSIONS caption and permission icons.
 `F/X` scrolls the whole content area with a short glide, 24 pixels per press;

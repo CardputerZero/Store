@@ -7,27 +7,106 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "../../../SDK/components/utilities/include/doctest.h"
 
+#include "appstore_backend_bridge.hpp"
 #include "catalog_controller.hpp"
 
 #include <algorithm>
 
-namespace appstore {
+// Substitute just the transport. Exercise the real TSV parser and sort functions.
+#define def_hal_fun(signature, name) eventpp::CallbackList<signature> name;
+#include "appstore_bridge_plan.h"
+#undef def_hal_fun
 
-std::string one_line(std::string value, size_t max_len)
+void init_appstore_backend_bridge() {}
+
+TEST_CASE("summary accepts older rows and distinguishes missing, zero and large install counts")
 {
-    if (value.size() > max_len) value.resize(max_len);
-    return value;
+    using namespace appstore;
+    const std::string row = "APP\tid\tApp\t1\tTools\t0\t0\t110\tDemo\tAuthor\t\t\t\t\tHub\t"
+                            "\tapproved\t1\t\tTools\tapp\t2\t5";
+    std::string reply;
+    const auto handle = appstore_signal_backend_api.append(
+        [&](std::list<std::string> args, std::function<void(int, std::string)> callback) {
+            CHECK(args == std::list<std::string>{"--summary"});
+            callback(0, reply);
+        });
+    for (const auto &suffix : {"", "\t\t", "\t\t-5", "\t\t12x", "\t\t1.5", "\t\t9223372036854775808"}) {
+        reply = row + suffix + "\n";
+        const auto summary = load_summary(SortRule::Installs);
+        REQUIRE(summary.apps.size() == 1);
+        const auto &app = summary.apps.front();
+        CHECK(app.install_count == -1);
+        CHECK(app.published_at.empty());
+        CHECK(app.permissions == 5);
+        CHECK(app.screenshot_count == 2);
+    }
+    for (const int64_t count : {0LL, 4294967300LL}) {
+        reply = row + "\t2026-12-16T03:04:05+00:00\t" + std::to_string(count) + "\n";
+        const auto summary = load_summary(SortRule::Updated);
+        REQUIRE(summary.apps.size() == 1);
+        const auto &app = summary.apps.front();
+        CHECK(app.install_count == count);
+        CHECK(app.published_at == "2026-12-16T03:04:05+00:00");
+        CHECK(app.updated_at == app.published_at);
+    }
+    appstore_signal_backend_api.remove(handle);
 }
 
-void sort_apps(std::vector<StoreApp> &apps, SortRule rule)
+TEST_CASE("catalog cycles through four real sort orders and preserves the selection in a category")
 {
-    if (rule == SortRule::Default) return;
-    std::stable_sort(apps.begin(), apps.end(), [](const StoreApp &left, const StoreApp &right) {
-        return left.name < right.name;
-    });
+    using namespace appstore_ui;
+    using appstore::SortRule;
+    AppStoreSessionState session;
+    ShareCodeState share;
+    CatalogController controller(session, share, {});
+    appstore::SummaryData summary;
+    summary.saw_meta = true;
+    summary.categories = {"All", "Tools"};
+    const auto add = [&](const char *id, const char *name, const char *updated,
+                         const char *published, int64_t installs) {
+        auto &app = summary.apps.emplace_back();
+        app.id = id;
+        app.name = name;
+        app.category = "Tools";
+        app.updated_at = updated;
+        app.published_at = published;
+        app.install_count = installs;
+    };
+    add("a", "alpha", "2026-11-10", "2026-11-08", 9);
+    add("b", "Beta",  "2026-11-12", "2026-11-07", 0);
+    add("c", "Gamma", "2026-11-11", "2026-11-09", 100);
+    add("d", "Delta", "", "", -1);
+    summary.apps.back().recommended = true;
+    add("e", "Other", "2026-11-01", "2026-11-01", 101);
+    summary.apps.back().category = "Games";
+    controller.apply_summary(summary);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "b");
+    controller.select_adjacent_category(1);
+    REQUIRE(controller.select_visible_app_by_id("a"));
+    const auto check_order = [&](SortRule rule, const char *label, const char *order) {
+        CHECK(session.catalog.sort_rule() == rule);
+        CHECK(appstore::sort_rule_label(rule) == label);
+        CHECK(session.catalog.current_category_name() == "Tools");
+        REQUIRE(session.catalog.selected_app() != nullptr);
+        CHECK(session.catalog.selected_app()->id == "a");
+        std::string ids;
+        for (int index : session.catalog.visible()) ids += session.catalog.apps()[index].id;
+        CHECK(ids == order);
+    };
+    check_order(SortRule::Updated, "Updated", "bcad");
+    controller.cycle_sort_rule();
+    check_order(SortRule::Published, "Published", "cabd");
+    controller.cycle_sort_rule();
+    check_order(SortRule::Name, "Name", "abdc");
+    controller.cycle_sort_rule();
+    check_order(SortRule::Installs, "Installs", "cabd");
+    summary.apps[1].install_count = 100;
+    controller.apply_summary(summary);
+    check_order(SortRule::Installs, "Installs", "bcad");
+    controller.cycle_sort_rule();
+    check_order(SortRule::Updated, "Updated", "bcad");
 }
-
-} // namespace appstore
 
 TEST_CASE("catalog controller")
 {
@@ -83,7 +162,7 @@ TEST_CASE("catalog controller")
     session.catalog.rebuild_visible();
     REQUIRE(controller.select_visible_app_by_id("b-id"));
     controller.cycle_sort_rule();
-    CHECK(session.catalog.sort_rule() == appstore::SortRule::New);
+    CHECK(session.catalog.sort_rule() == appstore::SortRule::Published);
     REQUIRE(session.catalog.selected_app() != nullptr);
     CHECK(session.catalog.selected_app()->id == "b-id");
 

@@ -46,7 +46,7 @@ private:
     int category_index_ = 0;
     int selected_index_ = 0;
     bool default_category_applied_ = false;
-    appstore::SortRule sort_rule_ = appstore::SortRule::Default;
+    appstore::SortRule sort_rule_ = appstore::SortRule::Updated;
 };
 
 } // namespace appstore_ui

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -336,42 +337,33 @@ std::vector<std::string> split_csv_paths(const std::string &value)
 std::string sort_rule_label(SortRule rule)
 {
     switch (rule) {
-        case SortRule::New: return "new";
-        case SortRule::Old: return "old";
-        case SortRule::AtoZ: return "a-z";
-        case SortRule::ZtoA: return "z-a";
-        case SortRule::Default:
-        default: return "def";
+        case SortRule::Updated: return "Updated";
+        case SortRule::Published: return "Published";
+        case SortRule::Name: return "Name";
+        case SortRule::Installs: return "Installs";
     }
+    return "Updated";
 }
 
 void sort_apps(std::vector<StoreApp> &apps, SortRule rule)
 {
     std::stable_sort(apps.begin(), apps.end(), [rule](const StoreApp &a, const StoreApp &b) {
+        // The registry emits both timestamps in the same ISO 8601 UTC format.
+        // Empty dates and unknown counts (-1) naturally follow reported values.
         switch (rule) {
-            case SortRule::AtoZ:
-                return app_title_less(a, b);
-            case SortRule::ZtoA:
-                return app_title_less(b, a);
-            case SortRule::New:
-                if (a.updated_at != b.updated_at) {
-                    if (a.updated_at.empty()) return false;
-                    if (b.updated_at.empty()) return true;
-                    return a.updated_at > b.updated_at;
-                }
-                return app_title_less(a, b);
-            case SortRule::Old:
-                if (a.updated_at != b.updated_at) {
-                    if (a.updated_at.empty()) return false;
-                    if (b.updated_at.empty()) return true;
-                    return a.updated_at < b.updated_at;
-                }
-                return app_title_less(a, b);
-            case SortRule::Default:
-            default:
-                if (a.recommended != b.recommended) return a.recommended && !b.recommended;
-                return app_title_less(a, b);
+            case SortRule::Updated:
+                if (a.updated_at != b.updated_at) return a.updated_at > b.updated_at;
+                break;
+            case SortRule::Published:
+                if (a.published_at != b.published_at) return a.published_at > b.published_at;
+                break;
+            case SortRule::Installs:
+                if (a.install_count != b.install_count) return a.install_count > b.install_count;
+                break;
+            case SortRule::Name:
+                break;
         }
+        return app_title_less(a, b);
     });
 }
 
@@ -581,6 +573,16 @@ SummaryData load_summary(SortRule rule)
             if (fields.size() >= 21) app.package = fields[20];
             if (fields.size() >= 22) app.screenshot_count = std::atoi(fields[21].c_str());
             if (fields.size() >= 23) app.permissions = static_cast<uint32_t>(std::strtoul(fields[22].c_str(), nullptr, 10));
+            if (fields.size() >= 24) app.published_at = fields[23];
+            if (app.updated_at.empty()) app.updated_at = app.published_at;
+            if (fields.size() >= 25) {
+                const auto &value = fields[24];
+                const char *end = value.data() + value.size();
+                int64_t count = 0;
+                const auto parsed = std::from_chars(value.data(), end, count);
+                if (parsed.ec == std::errc{} && parsed.ptr == end && count >= 0)
+                    app.install_count = count;
+            }
             if (fields.size() >= 20) {
                 std::istringstream categories(fields[19]);
                 std::string category;

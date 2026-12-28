@@ -32,10 +32,11 @@ struct CatalogDisplayViewModel {
     std::string author;
     std::string size;
     std::string updated;
+    std::string installs;
     std::string empty_message;
     int selected_index = 0;
     int app_count = 0;
-    int total_count = 0;
+    appstore::SortRule sort_rule = appstore::SortRule::Updated;
     bool update_available = false;
     bool show_empty = false;
     bool show_status = false;
@@ -77,6 +78,7 @@ struct AppDetailViewModel {
     std::string author;
     std::string state;
     std::string updated;
+    std::string installs;
     bool installable = false;
     bool show_status = false;
     std::string status;

@@ -39,10 +39,10 @@ TEST_CASE("AppStoreTaskService runs summary/sync/package-status/plan/screenshots
         done.wait(lock, [&]() { return finished >= expected; });
     };
 
-    REQUIRE(service.request_summary(appstore::SortRule::New,
+    REQUIRE(service.request_summary(appstore::SortRule::Published,
         [](appstore::SortRule rule) {
             appstore::SummaryData result;
-            result.repo_status = rule == appstore::SortRule::New ? "new" : "wrong";
+            result.repo_status = rule == appstore::SortRule::Published ? "new" : "wrong";
             return result;
         }, appstore_ui::SummaryPurpose::StartupCatalog) ==
         appstore_ui::TaskStartResult::Started);

@@ -371,6 +371,11 @@ TEST_CASE("appstore input controller")
     input.handle({KEY_ESC, 0, 0, true}, 2300);
     CHECK((!session.exit_hint_visible && backs == 3));
 
+    CHECK(session.catalog.sort_rule() == appstore::SortRule::Updated);
+    input.handle({KEY_TAB}, 2400);
+    CHECK(session.screen == Screen::Home);
+    CHECK(session.catalog.sort_rule() == appstore::SortRule::Published);
+
     // Startup also offers the hint, while retaining the current sync screen.
     session.screen = Screen::StartupSync;
     input.handle({KEY_ESC}, 3000);

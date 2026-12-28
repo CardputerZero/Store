@@ -67,9 +67,20 @@ TEST_CASE("appstore view model factory")
     auto catalog = factory.catalog(100, 6000);
     CHECK(catalog.name == "App 0");
     CHECK(catalog.app_count == 7);
-    CHECK(catalog.total_count == 7);
+    CHECK(catalog.sort_rule == appstore::SortRule::Updated);
+    CHECK(catalog.installs == "- Installs");
 
     auto &app = session.catalog.apps()[0];
+    CHECK(factory.detail(&app, 100, 6000).state == "Not installed");
+    CHECK(factory.detail(&app, 100, 6000).installs == "-");
+    app.install_count = 0;
+    CHECK(factory.catalog(100, 6000).installs == "0 Installs");
+    CHECK(factory.detail(&app, 100, 6000).installs == "0");
+    app.install_count = 1;
+    CHECK(factory.catalog(100, 6000).installs == "1 Install");
+    CHECK(factory.detail(&app, 100, 6000).installs == "1");
+    app.install_count = 12345;
+    session.catalog.sort_rule() = appstore::SortRule::Installs;
     app.version = "2.0";
     app.installed = true;
     app.installed_version = "1.0";
@@ -80,7 +91,9 @@ TEST_CASE("appstore view model factory")
     app.updated_at = "2026-07-23T14:32:18+08:00";
     app.name = "A very long application name that must stay intact";
     auto detail = factory.detail(&app, 100, 6000);
-    CHECK(detail.state == "Installed 1.0");
+    CHECK(detail.state == "Installed");
+    CHECK(detail.app.installed_version == "1.0");
+    CHECK(detail.installs == "12345");
     CHECK(detail.installable);
     CHECK(detail.description == "Description");
     CHECK(detail.app.size == "19.6 MB");
@@ -97,6 +110,8 @@ TEST_CASE("appstore view model factory")
     CHECK(catalog.version == "2.0");
     CHECK(catalog.size == "19.6 MB");
     CHECK(catalog.updated == "2026-07-23");
+    CHECK(catalog.installs == "12345 Installs");
+    CHECK(catalog.sort_rule == appstore::SortRule::Installs);
     CHECK(catalog.update_available);
     app.installed_version = app.version;
     CHECK(!factory.catalog(100, 6000).update_available);
@@ -112,11 +127,14 @@ TEST_CASE("appstore view model factory")
     session.catalog.rebuild_visible();
     catalog = factory.catalog(100, 6000);
     CHECK(catalog.app_count == 1);
-    CHECK(catalog.total_count == 7);
+    CHECK(catalog.selected_index == 0);
     app.installed = false;
     session.catalog.rebuild_visible();
     catalog = factory.catalog(100, 6000);
     CHECK(catalog.show_empty);
+    CHECK(catalog.app_count == 0);
+    CHECK(catalog.sort_rule == appstore::SortRule::Installs);
+    CHECK(catalog.installs.empty());
     CHECK(catalog.empty_message == "No installed apps");
     CHECK(!catalog.update_available);
     app.installed = true;

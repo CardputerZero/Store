@@ -1327,13 +1327,22 @@ std::string summary_output()
         permit("additional_hardware", 1u << 4);
         permit("background_service", 1u << 5);
         permit("external_display", 1u << 6);
+        const auto date = [&](const char *key) {
+            const auto it = app.find(key);
+            return it != app.end() && it->is_string() ? trimmed_copy(it->get<std::string>()) : std::string{};
+        };
+        const auto published = date("published_at");
+        const auto updated = date("updated_at");
+        // Older catalogs lack counts. Keep an unknown count distinct from a reported zero.
+        const auto count = app.find("install_count");
+        const std::string installs = count != app.end() && count->is_number_unsigned() ? count->dump() : "";
         emit(out, "APP", app_key(app), localized(app, "title"), app.value("version", ""),
              app_categories.empty() ? "Other" : app_categories.front(),
              installed(app) ? "1" : "0", (app.value("featured", false) || review(app) == "approved") ? "1" : "0",
              field(download.value("size", json("online"))), full_description,
              author(app), source, image_text.str(), dependencies, app.value("share_code", ""), app.value("_registry_name", ""),
-             app.value("updated_at", app.value("published_at", "")), review(app), review(app) == "approved" ? "1" : "0", state.version,
-             category_text.str(), package_name(app), screenshot_refs.size(), permissions);
+             updated.empty() ? published : updated, review(app), review(app) == "approved" ? "1" : "0", state.version,
+             category_text.str(), package_name(app), screenshot_refs.size(), permissions, published, installs);
     }
     return out.str();
 }
