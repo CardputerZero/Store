@@ -170,7 +170,7 @@ TEST_CASE("update checker")
         "CAT\tTools\n"
         "APP\t11111111-1111-1111-1111-111111111111\tOlder Catalog\t1.0\tTools\t1\t1\t12 MB\tDescription one\tAuthor\tsource\t\t\tODD1\tCN\t2026-12-01T00:00:00Z\tapproved\t1\t2.0\tTools\x1f" "Extra\tdemo-one\t2\t5\n"
         "APP\t22222222-2222-2222-2222-222222222222\tEpoch Catalog\t1:0.0.5~beta1\tTools\t1\t1\t12 MB\tDescription two\tAuthor\tsource\t\t\tODD2\tCN\t2026-12-01T00:00:00Z\tapproved\t1\t0.0.5~beta1\tTools\tdemo-two\t0\t0\n";
-    const SummaryData data = load_summary(SortRule::Default);
+    const SummaryData data = load_summary(SortRule::Updated);
     CHECK((data.saw_meta && data.apps.size() == 2));
     const StoreApp *older = nullptr;
     const StoreApp *epoch = nullptr;

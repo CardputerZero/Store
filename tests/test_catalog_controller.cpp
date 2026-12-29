@@ -130,6 +130,7 @@ TEST_CASE("catalog controller")
         app.version = "1";
         app.category = category;
         app.recommended = true;
+        app.review_status = "approved";
         return app;
     };
     appstore::SummaryData summary;
