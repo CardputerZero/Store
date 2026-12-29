@@ -555,7 +555,8 @@ maintainer appear first, followed by size and update time, then the registry
 install count and the local installation status. The full description follows
 the fields. Screenshots appear in vertical rows, one image per row at nearly full screen
 width (300 pixels), with aspect ratio preserved. Package and category information
-follow the screenshots, then a matching PERMISSIONS caption and permission icons.
+follow the screenshots, then a matching DEVELOPER-DECLARED caption and permission
+icons, with a Not enforced by the system note below.
 `F/X` scrolls the whole content area with a short glide, 24 pixels per press;
 `Z/C` and `K/L` page up and down, and `N/M` jump to the start and end. Holding
 a key scrolls continuously. The system
