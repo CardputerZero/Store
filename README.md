@@ -524,13 +524,14 @@ to the current category. The pink count comes from the registry's `install_count
 Apps with no reported count show `-` and sort after apps with known counts,
 including zero. Ties are ordered by name and then app ID.
 
-Long names bounce like the selected APPLaunch title: they pause for two seconds,
-scroll horizontally at 40 pixels per second to the end, pause again, and scroll
-back. Status-bar updates keep the current reading position, and labels never
-scroll vertically. In search results only the selected name scrolls; the others
-end with an ellipsis. The home screen keeps its original layout: the app icon on
-the left, name and metadata on the right, and plain-text number-key shortcuts
-along the bottom. Permission icons appear only on the app details page.
+Long names bounce like the selected APPLaunch title: they
+pause for two seconds, scroll horizontally at 40 pixels per second to the end,
+pause again, and scroll back. Status-bar updates keep the current reading
+position, and labels never scroll vertically. In search results only the
+selected name scrolls; the others end with an ellipsis. The home screen keeps
+its original layout: the app icon on the left, name and metadata on the right,
+and plain-text number-key shortcuts along the bottom. Permission icons appear
+only on the app details page.
 Press `4` for settings, `5` for share code, `6` for search, `7` for
 install/reinstall, and `8` or Enter for details. When an installed app passes
 the Updates rule, the list indicates it and shortcut `7` becomes **update**,
