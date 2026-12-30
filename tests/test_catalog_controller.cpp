@@ -130,6 +130,7 @@ TEST_CASE("catalog controller")
         app.version = "1";
         app.category = category;
         app.recommended = true;
+        app.review_status = "approved";
         return app;
     };
     appstore::SummaryData summary;
@@ -252,4 +253,140 @@ TEST_CASE("catalog controller")
     failed.warning = "Unable to load cache";
     controller.apply_summary(failed);
     CHECK(session.package_running);
+
+    appstore::SummaryData updates;
+    updates.saw_meta = true;
+    updates.categories = {"All", "Tools", "Updates"};
+    updates.apps = {make_app("u-id", "UUUU", "Updateable", "Tools"),
+                    make_app("n-id", "NNNN", "Latest", "Tools")};
+    updates.apps[0].installed = true;
+    updates.apps[0].installable = true;
+    updates.apps[0].version = "2.0";
+    updates.apps[0].installed_version = "1.0";
+    updates.apps[1].installed = true;
+    updates.apps[1].installable = true;
+    updates.apps[1].version = "1.0";
+    updates.apps[1].installed_version = "1.0";
+    controller.apply_summary(updates);
+    CHECK((session.catalog.categories() ==
+           std::vector<std::string>{"All", "Installed", "Updates", "Tools"}));
+    CHECK(std::count(session.catalog.categories().begin(), session.catalog.categories().end(), "Updates") == 1);
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.current_category_name() == "Updates");
+    CHECK(session.catalog.visible().size() == 1);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "u-id");
+
+    updates.apps[0].installed_version = updates.apps[0].version;
+    session.catalog.selected_app()->installed_version =
+        session.catalog.selected_app()->version;
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.visible().empty());
+    const int refreshes_before_empty_updates = refreshes;
+    CHECK(controller.ensure_selected() == nullptr);
+    CHECK(refreshes == refreshes_before_empty_updates);
+    CHECK(session.catalog.current_category_name() == "Updates");
+
+    controller.apply_summary(updates);
+    CHECK(session.catalog.current_category_name() == "All");
+    CHECK(!session.catalog.select_category_by_name("Updates"));
+    CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
+
+    updates.categories = {"All", "Tools"};
+    updates.apps[0].installed_version = "1.0";
+    controller.apply_summary(updates);
+    CHECK((session.catalog.categories() ==
+           std::vector<std::string>{"All", "Installed", "Updates", "Tools"}));
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.visible().size() == 1);
+    updates.apps[0].installed_version = updates.apps[0].version;
+    controller.apply_summary(updates);
+    CHECK(session.catalog.current_category_name() == "All");
+    CHECK((session.catalog.categories() == std::vector<std::string>{"All", "Installed", "Tools"}));
+
+    appstore::SummaryData multi;
+    multi.saw_meta = true;
+    multi.categories = {"All", "Tools"};
+    multi.apps = {make_app("a-id", "AAAA", "Alpha", "Tools"),
+                  make_app("b-id", "BBBB", "Beta", "Tools"),
+                  make_app("c-id", "CCCC", "Gamma", "Tools")};
+    for (auto &app : multi.apps) {
+        app.installed = true;
+        app.installable = true;
+    }
+    multi.apps[0].version = "2.0";
+    multi.apps[0].installed_version = "1.0";
+    multi.apps[1].version = "2.0";
+    multi.apps[1].installed_version = "1.0";
+    multi.apps[2].version = "1.0";
+    multi.apps[2].installed_version = "2.0";
+    controller.apply_summary(multi);
+    CHECK((session.catalog.categories() ==
+           std::vector<std::string>{"All", "Installed", "Updates", "Tools"}));
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.visible().size() == 2);
+    CHECK(controller.select_visible_app_by_id("a-id"));
+    session.screen = Screen::Detail;
+
+    controller.apply_summary(multi);
+    CHECK(session.catalog.current_category_name() == "Updates");
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "a-id");
+
+    multi.apps[0].installed_version = multi.apps[0].version;
+    controller.apply_summary(multi);
+    CHECK(session.catalog.current_category_name() == "All");
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "a-id");
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(session.catalog.visible().size() == 1);
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "b-id");
+    session.screen = Screen::Home;
+
+    appstore::SummaryData uninstalled;
+    uninstalled.saw_meta = true;
+    uninstalled.categories = {"All", "Tools"};
+    uninstalled.apps = {make_app("d-id", "DDDD", "Delta", "Tools"),
+                        make_app("e-id", "EEEE", "Echo", "Tools")};
+    for (auto &app : uninstalled.apps) {
+        app.installed = true;
+        app.installable = true;
+        app.version = "1.0";
+        app.installed_version = "1.0";
+    }
+    controller.apply_summary(uninstalled);
+    CHECK(session.catalog.select_category_by_name("Installed"));
+    session.catalog.rebuild_visible();
+    CHECK(controller.select_visible_app_by_id("d-id"));
+    uninstalled.apps[0].installed = false;
+    controller.apply_summary(uninstalled);
+    CHECK(session.catalog.current_category_name() == "Installed");
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "e-id");
+
+    appstore::SummaryData removal;
+    removal.saw_meta = true;
+    removal.categories = {"All", "Tools"};
+    removal.apps = {make_app("f-id", "FFFF", "Foxtrot", "Tools"),
+                    make_app("g-id", "GGGG", "Golf", "Tools")};
+    for (auto &app : removal.apps) {
+        app.installed = true;
+        app.installable = true;
+        app.version = "2.0";
+        app.installed_version = "1.0";
+    }
+    controller.apply_summary(removal);
+    CHECK(session.catalog.select_category_by_name("Updates"));
+    session.catalog.rebuild_visible();
+    CHECK(controller.select_visible_app_by_id("f-id"));
+    removal.apps.erase(removal.apps.begin());
+    controller.apply_summary(removal);
+    CHECK(session.catalog.current_category_name() == "Updates");
+    REQUIRE(session.catalog.selected_app() != nullptr);
+    CHECK(session.catalog.selected_app()->id == "g-id");
 }
