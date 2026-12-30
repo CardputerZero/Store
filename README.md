@@ -19,6 +19,7 @@ Useful backend environment variables:
 ```bash
 M5APPSTORE_STATE_DIR=~/.local/share/cardputerzero-appstore
 M5APPSTORE_APP_ROOT=/usr/share/APPLaunch
+M5APPSTORE_ETC_DIR=/etc           # test-only override for the timezone files directory
 M5APPSTORE_PACKAGE_TIMEOUT=3600   # seconds, 1..7200; slow dependency downloads
 M5APPSTORE_INSTALL_REPORT_URL=    # explicit HTTPS test override; unset uses production, empty/invalid disables
 M5APPSTORE_INSTALL_REPORT_CA_BUNDLE= # optional CA bundle path; TLS verification stays enabled
@@ -488,15 +489,18 @@ Settings offers three server modes for the same catalog: **Auto**, **Default**
 The screen retains its dark styling, segmented selector, and read-only active
 server information. Auto follows the local timezone name: the Chinese IANA
 zones (`Asia/Shanghai`, `Asia/Chongqing`, `Asia/Harbin`, `Asia/Urumqi`,
-`Asia/Kashgar`, `Asia/Hong_Kong`, `Asia/Macau`, `PRC`) prefer the CN mirror;
-every other timezone, including other UTC+08:00 zones such as
-`Asia/Singapore` and the OOBE's fixed `Etc/GMT-8`, prefers GitHub. An
-unusable catalog falls back to the other built-in mirror. The name is read
-from `TZ`, `/etc/timezone`, or `/etc/localtime` at each sync (no network
-lookup and no external IP disclosure). LaunchWizard currently stores the
-UTC+08:00 choice as `Etc/GMT-8`; select CN explicitly, or set the system
-timezone to `Asia/Shanghai`, if the CN mirror is required with Auto.
-Explicit Default and CN choices stay pinned regardless of the timezone.
+`Asia/Kashgar`, `Asia/Hong_Kong`, `Asia/Macau`, `PRC`) prefer the CN mirror,
+and other timezones prefer GitHub. The name is read from `TZ`,
+`/etc/localtime`, or `/etc/timezone` at each sync (no network lookup and no
+external IP disclosure), with `TZ` taking precedence. LaunchWizard writes
+fixed-offset zones such as `Etc/GMT-8` for UTC+08:00 to `/etc/localtime` and
+leaves the factory `/etc/timezone` unchanged; when `/etc/localtime` is
+`Etc/GMT-8`, a Chinese zone name in `/etc/timezone` keeps the CN mirror.
+Other fixed offsets prefer GitHub. In Auto mode a device set to UTC+08:00 in
+LaunchWizard uses the CN mirror, as do factory devices that have not run
+LaunchWizard; select Default explicitly if GitHub is required. An unusable
+catalog falls back to the other built-in mirror. Explicit Default and CN
+choices stay pinned regardless of the timezone.
 Cached data
 does not count as a successful connectivity check. Only one
 server supplies the catalog at a time; custom registries and their editor are
