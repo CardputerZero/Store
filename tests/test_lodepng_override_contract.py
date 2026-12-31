@@ -7,7 +7,6 @@
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "main/lvgl/lodepng.c"
 SCONS = (ROOT / "main/SConstruct").read_text(encoding="utf-8")
@@ -35,14 +34,15 @@ assert "LV_COLOR_FORMAT_ARGB8888, 4 * *w);" not in body
 assert body.index("(uint32_t)stride);") < body.index("postProcessScanlines(decoded->data")
 
 block_start = SCONS.index("lvgl_component = list(filter(")
-block = SCONS[block_start:SCONS.index("if FREETYPE_INCLUDE:", block_start)]
+block = SCONS[block_start : SCONS.index("if FREETYPE_INCLUDE:", block_start)]
 assert 'Glob("lvgl/lodepng.c")' in block
 assert "if not local_lvgl_override_srcs:" in block
 assert "raise RuntimeError(" in block
 assert "if Path(str(src)).name not in local_lvgl_override_names" in block
 assert block.index("not in local_lvgl_override_names") < block.index(
-    "lvgl_component[\"SRCS\"] += local_lvgl_override_srcs")
-assert "os.environ[\"SDK_PATH\"]" in block
+    'lvgl_component["SRCS"] += local_lvgl_override_srcs'
+)
+assert 'os.environ["SDK_PATH"]' in block
 assert '"github_source/lvgl/lvgl_9_5/lvgl/src/libs/lodepng"' in block
 assert "[AppStore] lvgl override active: main/lvgl/lodepng.c replaces SDK src/libs/lodepng/lodepng.c (#21)" in block
 
