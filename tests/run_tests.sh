@@ -13,6 +13,24 @@ ext_components_path="${CARDPUTERZERO_EXT_COMPONENTS_PATH:-$(dirname "$0")/../../
 mkdir -p "$build_dir"
 "$(dirname "$0")/test_backend_boundaries.sh"
 python3 "$(dirname "$0")/test_package_status_contract.py"
+python3 "$(dirname "$0")/test_lodepng_override_contract.py"
+lodepng_sdk="${CARDPUTERZERO_SDK_PATH:-$ext_components_path/../SDK}"
+lodepng_src="$(dirname "$0")/../main/lvgl/lodepng.c"
+if [ ! -f "$lodepng_src" ]; then
+    lodepng_src="$lodepng_sdk/github_source/lvgl/lvgl_9_5/lvgl/src/libs/lodepng/lodepng.c"
+fi
+${CXX:-g++} -x c -std=c11 \
+    -DLV_CONF_SKIP -DLV_USE_LODEPNG=1 -DLODEPNG_NO_COMPILE_DISK -DLODEPNG_NO_COMPILE_ENCODER -Wno-unused-function \
+    -I"$lodepng_sdk/github_source/lvgl/lvgl_9_5/lvgl/src/libs/lodepng" \
+    -I"$lodepng_sdk/github_source/lvgl/lvgl_9_5/lvgl/src" \
+    -c "$(dirname "$0")/test_lodepng_16bit.c" -o "$build_dir/test_lodepng_16bit.o"
+${CXX:-g++} -x c -std=c11 \
+    -DLV_CONF_SKIP -DLV_USE_LODEPNG=1 -DLODEPNG_NO_COMPILE_DISK -DLODEPNG_NO_COMPILE_ENCODER -Wno-unused-function \
+    -I"$lodepng_sdk/github_source/lvgl/lvgl_9_5/lvgl/src/libs/lodepng" \
+    -I"$lodepng_sdk/github_source/lvgl/lvgl_9_5/lvgl/src" \
+    -c "$lodepng_src" -o "$build_dir/lodepng_override.o"
+${CXX:-g++} "$build_dir/test_lodepng_16bit.o" "$build_dir/lodepng_override.o" -o "$build_dir/test_lodepng_16bit"
+"$build_dir/test_lodepng_16bit"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$(dirname "$0")/../main/include" -I"$(dirname "$0")/../main/interface" -I"$(dirname "$0")/../main/ui" \
     "$(dirname "$0")/test_appstore_paths.cpp" \
