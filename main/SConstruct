@@ -126,6 +126,18 @@ REQUIREMENTS += [":libcurl.so.4"]
 DEFINITIONS += ["-DAPPSTORE_USE_LIBCURL=1"]
 
 lvgl_component = list(filter(lambda x: x["target"] == "lvgl_component", env["COMPONENTS"]))[0]
+local_lvgl_override_srcs = Glob("lvgl/lodepng.c")
+local_lvgl_override_names = set(Path(str(src)).name for src in local_lvgl_override_srcs)
+if not local_lvgl_override_srcs:
+    raise RuntimeError("main/lvgl/lodepng.c is missing; Store requires the 16-bit PNG decoder fix (#21)")
+lvgl_component["SRCS"] = [
+    src for src in lvgl_component["SRCS"] if Path(str(src)).name not in local_lvgl_override_names
+]
+lvgl_component["SRCS"] += local_lvgl_override_srcs
+lvgl_component["PRIVATE_INCLUDE"] = [
+    ADir(os.path.join(os.environ["SDK_PATH"], "github_source/lvgl/lvgl_9_5/lvgl/src/libs/lodepng")),
+] + lvgl_component["PRIVATE_INCLUDE"]
+print("[AppStore] lvgl override active: main/lvgl/lodepng.c replaces SDK src/libs/lodepng/lodepng.c (#21)")
 if FREETYPE_INCLUDE:
     for component in env["COMPONENTS"]:
         component["INCLUDE"] += [FREETYPE_INCLUDE]
